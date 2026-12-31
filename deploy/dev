@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Develop here, run the heavy half there. The database, dbt and Cube live on
+# a host; this machine runs the api and the pages against them.
+#
+#   deploy/dev tunnel          hold the database and Cube open on this machine
+#   deploy/dev api             run the api here, against the host's database
+#   deploy/dev dbt [args]      send the code, then run dbt there (default: build)
+#   deploy/dev cube            send the code, then restart Cube on the new model
+#   deploy/dev image           send the code, then rebuild the dbt image, which holds the binary
+#   deploy/dev compose <args>  anything else, as docker compose on the host
+#
+# Settings come from .env at the root: XDOS_DEV_HOST is the host as ssh names
+# it, XDOS_DEV_DIR the folder there, relative to its home.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+if [ -f .env ]; then
+	set -a
+	# shellcheck disable=SC1091
+	. ./.env
+	set +a
+fi
+dir=${XDOS_DEV_DIR:-xdos-dev}
+db_port=${XDOS_DEV_DB_PORT:-15432}
+cube_port=${XDOS_DEV_CUBE_PORT:-14000}
+
+host() { echo "${XDOS_DEV_HOST:?set XDOS_DEV_HOST in .env to the development host}"; }
+
+compose() {
+	local quoted
+	printf -v quoted '%q ' "$@"
+	ssh "$(host)" "cd $(printf %q "$dir") && docker compose $quoted"
+}
+
+# Only the code, folder by folder: --delete is confined to what is named here,
+# so the host's own .env, data and pages are out of its reach.
+sync() {
+	rsync -az --delete --relative \
+		--exclude target --exclude logs --exclude dbt_packages --exclude .user.yml \
+		--exclude node_modules --exclude .cubestore \
+		./dbt ./cube ./deploy ./cmd ./internal \
+		./docker-compose.yml ./Dockerfile ./go.mod ./go.sum \
+		"$(host):$dir/"
+}
+
+command=${1:-}
+[ $# -eq 0 ] || shift
+case "$command" in
+tunnel)
+	echo "database on 127.0.0.1:$db_port, Cube on 127.0.0.1:$cube_port; ctrl-c closes both"
+	exec ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
+		-L "127.0.0.1:$db_port:127.0.0.1:$db_port" \
+		-L "127.0.0.1:$cube_port:127.0.0.1:$cube_port" "$(host)"
+	;;
+api) exec go run ./cmd/xdos serve ;;
+dbt)
+	[ $# -gt 0 ] || set -- build
+	sync
+	compose run --rm -T dbt "$@"
+	;;
+cube)
+	sync
+	compose restart cube
+	;;
+image)
+	sync
+	compose build dbt
+	;;
+sync) sync ;;
+compose) compose "$@" ;;
+*)
+	sed -n '2,/^set -e/p' "$0" | sed '$d; s/^# \{0,1\}//'
+	exit 2
+	;;
+esac
