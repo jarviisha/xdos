@@ -1,0 +1,19 @@
+@import '@astryxdesign/core/reset.css';
+@import '@astryxdesign/core/astryx.css';
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background-color: var(--color-background-body);
+  color: var(--color-text-primary);
+  /* The design system sets the face on its own components; anything outside
+     one — a bare string, a native control — would otherwise fall back to the
+     browser's serif default and read as another product. */
+  font-family: var(--font-family-body);
+  /* Row counts and watermarks line up digit under digit. */
+  font-variant-numeric: tabular-nums;
+}

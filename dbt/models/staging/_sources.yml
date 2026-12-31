@@ -1,0 +1,33 @@
+version: 2
+
+sources:
+  - name: raw
+    description: >
+      Append-only storage written by the collector. The only unrecoverable
+      state in the system: everything below it is rebuilt from here.
+    schema: raw
+    tables:
+      - name: records
+        description: One row per record as the source system returned it.
+        loaded_at_field: fetched_at
+        freshness:
+          # Collection runs nightly. A warning at half a day means a run that
+          # silently stopped is noticed before a second one is missed; the
+          # error threshold is the point at which the interface would be
+          # showing yesterday's numbers as today's.
+          warn_after: { count: 12, period: hour }
+          error_after: { count: 26, period: hour }
+        columns:
+          - name: external_id
+            description: The source system's own key. Deduplication keys on it.
+          - name: fetched_at
+            description: >
+              The last time the source still asserted this payload, not the
+              first time it was seen. Staging reads it to tell a record that
+              is still there from one that has quietly stopped appearing.
+
+      - name: sync_log
+        description: >
+          One row per run per entity. Staging depends on it: only a run that
+          finished successfully is evidence that what it did not return is
+          gone rather than merely unvisited.

@@ -1,0 +1,34 @@
+account_prefix,role,note
+511,revenue,doanh thu ban hang va cung cap dich vu
+632,cogs,gia von hang ban
+521,revenue_deduction,cac khoan giam tru doanh thu
+515,financial_income,doanh thu hoat dong tai chinh
+635,financial_expense,chi phi tai chinh
+641,selling_expense,chi phi ban hang
+642,admin_expense,chi phi quan ly doanh nghiep
+711,other_income,thu nhap khac
+811,other_expense,chi phi khac
+821,income_tax,chi phi thue thu nhap doanh nghiep
+111,cash,tien mat
+112,bank,tien gui ngan hang
+113,cash,tien dang chuyen
+131,receivable,phai thu cua khach hang
+331,payable,phai tra cho nguoi ban
+151,inventory,hang mua dang di duong
+152,inventory,nguyen lieu vat lieu
+153,inventory,cong cu dung cu
+154,inventory,chi phi san xuat kinh doanh do dang
+155,inventory,thanh pham
+156,inventory,hang hoa
+157,inventory,hang gui di ban
+133,tax_receivable,thue gia tri gia tang duoc khau tru
+333,tax_payable,thue va cac khoan phai nop nha nuoc
+911,closing,xac dinh ket qua kinh doanh
+341,borrowing,vay va no thue tai chinh
+128,investment,dau tu nam giu den ngay dao han
+338,other_payable,phai tra phai nop khac
+138,other_receivable,phai thu khac
+334,payroll,phai tra nguoi lao dong
+141,advance,tam ung
+241,fixed_asset,xay dung co ban do dang
+244,deposit,cam co the chap ky quy ky cuoc

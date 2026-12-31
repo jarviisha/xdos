@@ -1,0 +1,107 @@
+name: xdos
+version: "1.0.0"
+config-version: 2
+profile: xdos
+
+# A deployment's own models, rules and macros are not files in this project.
+# The preparation step writes them into ../generated immediately before every
+# build, from the configuration in force, the rules saved in the deployment's
+# database, and the folder it keeps its own SQL in — so the build reads what
+# the deployment is running on rather than what some checkout happens to hold.
+#
+# The fixtures are the exception, and live here because they are the project's
+# own tests: the staging contract written as inline rows, one folder per
+# variant, put on the path by the same variable the collector writes with. Two
+# fixtures produce models of one name and cannot both exist, so only the one
+# being built is on the path — no per-fixture switch to forget.
+#
+# The shape of a seed is declared once, by name, in seeds/_seeds.yml, and
+# applies wherever the file sits.
+model-paths: ["models", "fixtures/{{ env_var('SOURCE') }}/models", "../generated"]
+# The same three, and the same reason: a deployment's business rules are rows
+# in its database that the preparation step writes out, not files in whatever
+# checkout happened to run the build.
+seed-paths: ["seeds", "fixtures/{{ env_var('SOURCE') }}/seeds", "../generated/seeds"]
+test-paths: ["tests"]
+macro-paths: ["macros", "../generated/macros"]
+snapshot-paths: ["snapshots"]
+clean-targets: ["target", "dbt_packages"]
+
+flags:
+  warn_error_options:
+    # The staging contract declares amounts as numeric without a precision
+    # on purpose — each source keeps the scale its system stores, and an
+    # unconstrained numeric rounds nothing — and the adapter warns about it
+    # on every contracted model, every build. No macro of ours warns through
+    # this channel, so silencing it loses nothing.
+    #
+    # The staging contract declares every entity, and only the source being
+    # built has its folder on the project, so on every source but the full
+    # fixture some declarations and the tests under them name a model that
+    # is not there. dbt warns once per declaration and once per test — five
+    # lines an entity, on every build. Silenced, and replaced by an exact
+    # check: the Go tests in internal/contract hold the contract file to the
+    # vocabulary, each core declaration to its file, and every ref in a
+    # singular test to a model that exists, which is more than the warning
+    # said. The second event fires only for tests, never for a model's ref,
+    # which stays an error.
+    silence: [JinjaLogWarning, NoNodeForYamlKey, NodeNotFoundOrDisabled]
+
+vars:
+  # Which deployment's rows to read. Every row carries the name of the system
+  # it came from, so reading another deployment's rows is one typo away — and
+  # this comes from the same variable the collector writes with.
+  source: "{{ env_var('SOURCE') }}"
+
+  # A core model is built only when the source provides everything it reads,
+  # so a deployment whose source has no ledger has no ledger fact rather than
+  # an empty one. What a source provides is not written here: it is read from
+  # the models the source has, generated and hand-written alike, passed in by
+  # `xdos dbt prepare` before every build. A model existing is the
+  # declaration, so adding an entity to a deployment is adding a model and
+  # nothing else. The two fixtures are the exception — they are the contract
+  # written as data rather than deployments, they describe no system, and
+  # nothing prepares them.
+  provides:
+    # Inline rows for every entity, so the whole of core can be built and
+    # tested on a database that has collected nothing. Never a deployment.
+    fixture: [invoice_line, customer, item, supplier, warehouse, account,
+              gl_entry, cash_movement, cash_opening,
+              ar_document, ar_settlement, ar_opening, ap_document, ap_settlement, ap_opening,
+              inventory_movement, inventory_opening, inventory_balance,
+              sales_order_line, purchase_line]
+    # The same idea for the other way of building receivables: a source with
+    # a ledger and an opening balance but no receivable book of its own. Small
+    # on purpose — only what that path and the tests every source must pass
+    # need — and never a deployment either.
+    fixture_ledger: [invoice_line, customer, supplier, account, warehouse, gl_entry,
+                     ar_opening, ap_opening, inventory_opening, inventory_balance]
+
+  # Which facts a fixture's ledger stands in for. A real source says this in
+  # its own configuration, under `derives:`, and the preparation step passes
+  # it in: whether a ledger carries what a rule needs is a fact about the
+  # system, and it belongs beside the rest of what that system is.
+  derives:
+    fixture_ledger: [receivables, payables, purchases, stock]
+
+models:
+  xdos:
+    # The staging models come from the source's own folder on model-paths;
+    # this config is keyed by folder name, and that folder is always "staging".
+    staging:
+      +materialized: table
+      +schema: stg
+    core:
+      +materialized: table
+      +schema: core
+      # Tables are rebuilt by creating a new one and swapping it in, and a
+      # privilege granted by hand does not follow the swap. Granting here means
+      # dbt re-applies it after every build, and the semantic layer's reader
+      # keeps seeing rows instead of failing on the first rebuild.
+      +grants:
+        select: ["cube_reader"]
+
+# Table grants above do not cover the schema itself, and without usage on the
+# schema the table grant is unreachable.
+on-run-end:
+  - "grant usage on schema core to cube_reader"

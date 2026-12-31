@@ -1,0 +1,32 @@
+cubes:
+  - name: Items
+    sql_table: core.dim_item
+    description: The item catalogue, one row per item as the source keeps it.
+
+    dimensions:
+      - name: item_id
+        sql: item_id
+        type: string
+        primary_key: true
+        public: true
+
+      - name: item_name
+        sql: item_name
+        type: string
+
+      - name: item_group_code
+        sql: item_group_code
+        type: string
+
+      - name: uom
+        sql: uom
+        type: string
+
+      - name: is_active
+        sql: is_active
+        type: boolean
+
+    measures:
+      - name: count
+        sql: item_id
+        type: count

@@ -1,0 +1,74 @@
+cubes:
+  - name: InventoryBalances
+    sql_table: core.fact_inventory_balance
+    description: >
+      The quantity and value of one item in one warehouse at one month end,
+      and today. Derived: the opening the source states plus every movement
+      since. Rows at zero are left out, so a count here is a count of
+      positions actually held. A snapshot cube: the query layer refuses a
+      query that would add two snapshots together.
+
+    joins:
+      - name: Items
+        sql: "{CUBE}.item_id = {Items}.item_id"
+        relationship: many_to_one
+      - name: Warehouses
+        sql: "{CUBE}.warehouse_id = {Warehouses}.warehouse_id"
+        relationship: many_to_one
+
+    dimensions:
+      - name: position_id
+        sql: "{CUBE}.snapshot_date || '|' || {CUBE}.warehouse_id || '|' || {CUBE}.item_id"
+        type: string
+        primary_key: true
+        public: false
+
+      - name: branch_id
+        sql: branch_id
+        type: string
+        description: The scope dimension — the warehouse's branch. Query rewriting filters on it.
+
+      - name: snapshot_date
+        sql: snapshot_date
+        type: time
+        description: >
+          The day the position is stated for: a month end, or today. A query
+          must break down by it at day or month granularity, or filter it to
+          one day.
+
+      - name: is_current
+        sql: is_current
+        type: boolean
+        description: True on the one snapshot taken today, false on every month end.
+
+      - name: warehouse_id
+        sql: warehouse_id
+        type: string
+
+      - name: item_id
+        sql: item_id
+        type: string
+
+      - name: last_movement_date
+        sql: last_movement_date
+        type: time
+        description: >
+          When the position last moved, up to the snapshot; null when it has
+          never moved since its opening. Filter on it for stock that has not
+          turned in a while — the threshold is the business's, not the model's.
+
+    measures:
+      - name: value
+        sql: value
+        type: sum
+        description: Stock at cost, in local currency, at the snapshot.
+        drill_members: [snapshot_date, warehouse_id, item_id, last_movement_date, branch_id]
+
+      - name: qty
+        sql: qty
+        type: sum
+        description: Units at the snapshot. Meaningful within one item or one unit of measure.
+
+      - name: position_count
+        type: count
+        description: Item-warehouse positions held at the snapshot.

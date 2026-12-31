@@ -1,0 +1,97 @@
+cubes:
+  - name: InventoryMovements
+    sql_table: core.fact_inventory_movement
+    description: >
+      One stock transaction, signed in the warehouse's direction: a receipt
+      is positive, an issue negative. Receipts and issues are gross; a
+      transfer between two warehouses is an issue from one and a receipt into
+      the other, so the net is what changed in total and the gross flows read
+      best per warehouse.
+
+    joins:
+      - name: Items
+        sql: "{CUBE}.item_id = {Items}.item_id"
+        relationship: many_to_one
+      - name: Warehouses
+        sql: "{CUBE}.warehouse_id = {Warehouses}.warehouse_id"
+        relationship: many_to_one
+
+    dimensions:
+      - name: inventory_movement_id
+        sql: inventory_movement_id
+        type: string
+        primary_key: true
+        public: true
+
+      - name: branch_id
+        sql: branch_id
+        type: string
+        description: The scope dimension — the warehouse's branch. Query rewriting filters on it.
+
+      - name: movement_date
+        sql: movement_date
+        type: time
+
+      - name: warehouse_id
+        sql: warehouse_id
+        type: string
+
+      - name: item_id
+        sql: item_id
+        type: string
+
+      - name: movement_type
+        sql: movement_type
+        type: string
+        description: receipt or issue.
+
+      - name: doc_type
+        sql: doc_type
+        type: string
+        description: The source's own document type code.
+
+      - name: doc_ref
+        sql: doc_ref
+        type: string
+
+    measures:
+      - name: qty_in
+        sql: qty
+        type: sum
+        filters:
+          - sql: "{CUBE}.qty > 0"
+        drill_members: [doc_type, doc_ref, movement_date, warehouse_id, item_id, branch_id]
+
+      - name: qty_out
+        sql: "-qty"
+        type: sum
+        filters:
+          - sql: "{CUBE}.qty < 0"
+        description: Issues as a positive quantity.
+        drill_members: [doc_type, doc_ref, movement_date, warehouse_id, item_id, branch_id]
+
+      - name: net_qty
+        sql: qty
+        type: sum
+
+      - name: value_in
+        sql: value
+        type: sum
+        filters:
+          - sql: "{CUBE}.value > 0"
+
+      - name: value_out
+        sql: "-value"
+        type: sum
+        filters:
+          - sql: "{CUBE}.value < 0"
+        description: Issues at cost, as a positive amount.
+
+      - name: net_value
+        sql: value
+        type: sum
+        description: Receipts less issues at cost; transfers between warehouses cancel here.
+
+      - name: line_count
+        sql: inventory_movement_id
+        type: count

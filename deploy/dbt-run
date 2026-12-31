@@ -1,0 +1,91 @@
+#!/bin/sh
+# Every transform run, in three steps that cannot come apart.
+#
+# The first turns the configuration this deployment collects on — the one
+# saved in its database, or its file where nothing is saved — into the inputs
+# dbt does not have: the staging models an entity's declared fields produce,
+# and the variables that say which source is being built and what it provides.
+# They are written into a directory inside this container and die with it, so
+# no build can read a model generated for a configuration no longer in force.
+#
+# The second is dbt itself, given those variables. Anything passed to the
+# container is passed on to dbt, so `run --select x` and `test` work as they
+# always did.
+#
+# The third is the record: a build is what turns a rule somebody saved into a
+# figure on the dashboard, so when it ran and how it ended is a question the
+# console has to be able to answer. Opening the row first also claims what the
+# console asked for, which is how a request stops waiting.
+set -e
+
+GENERATED=${XDOS_GENERATED_DIR:-/generated}
+CONFIG=${XDOS_SOURCE_CONFIG:-}
+
+# Where this deployment keeps the sql it wrote itself: the staging models for
+# payloads no declaration can describe, and the macros that say what its
+# system means. A folder it owns — mounted, not built into an image — and the
+# only part of a deployment that is still a file.
+SQL=${XDOS_SOURCE_SQL:-}
+
+# --if-requested is the every-minute invocation: build only what somebody
+# asked for, and exit without a word when nothing is waiting. Without it this
+# is the unattended build, which runs whether anyone asked or not.
+START=""
+if [ "$1" = "--if-requested" ]; then
+	START="--if-requested"
+	shift
+fi
+
+set +e
+BUILD=$(xdos dbt start $START)
+started=$?
+set -e
+# 3 is "nothing was requested", which is what most invocations of the
+# every-minute form find. Not a failure, and nothing to log.
+if [ "$started" -eq 3 ]; then
+	exit 0
+fi
+if [ "$started" -ne 0 ]; then
+	exit "$started"
+fi
+
+# A build that dies here leaves its row with no end, which reads as a build
+# that never reported back — the same thing a killed collection leaves.
+finish() {
+	if [ -n "$BUILD" ]; then
+		xdos dbt finish --id "$BUILD" --exit "$1" || true
+	fi
+	exit "$1"
+}
+
+# A container stopped mid-build closes its own row rather than leaving one
+# that reads as still running for as long as nobody looks.
+trap 'finish 143' TERM INT
+
+set +e
+xdos dbt prepare --out "$GENERATED" \
+	${BUILD:+--build "$BUILD"} \
+	${CONFIG:+--config "$CONFIG"} \
+	${SQL:+--models "$SQL/models"} \
+	${SQL:+--macros "$SQL/macros"}
+prepared=$?
+set -e
+if [ "$prepared" -ne 0 ]; then
+	finish "$prepared"
+fi
+
+# No variables written means there was no configuration to write them from,
+# which is the fixtures: they are the contract as data, they describe no
+# system, and the project's own variables are theirs. A deployment that lost
+# its configuration lands here too, and builds no core model at all, because
+# the project declares nothing for a source it has never heard of.
+set +e
+if [ -f "$GENERATED/vars.json" ]; then
+	dbt "$@" --vars "$(cat "$GENERATED/vars.json")"
+else
+	dbt "$@"
+fi
+built=$?
+set -e
+
+finish "$built"

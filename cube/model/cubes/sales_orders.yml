@@ -1,0 +1,116 @@
+cubes:
+  - name: SalesOrders
+    sql_table: core.fact_sales_order_line
+    description: >
+      One sales order line: what was ordered, what the invoices say has
+      shipped, and what is still open. A booking is not a sale until the
+      invoice line records it; the open amount is the backlog.
+
+    joins:
+      - name: Customers
+        sql: "{CUBE}.customer_id = {Customers}.customer_id"
+        relationship: many_to_one
+      - name: Items
+        sql: "{CUBE}.item_id = {Items}.item_id"
+        relationship: many_to_one
+
+    dimensions:
+      - name: order_line_id
+        sql: order_line_id
+        type: string
+        primary_key: true
+        public: true
+
+      - name: branch_id
+        sql: branch_id
+        type: string
+        description: The scope dimension. Query rewriting filters on it.
+
+      - name: order_date
+        sql: order_date
+        type: time
+
+      - name: promised_date
+        sql: promised_date
+        type: time
+        description: Null where the source recorded none.
+
+      - name: order_id
+        sql: order_id
+        type: string
+
+      - name: customer_id
+        sql: customer_id
+        type: string
+
+      - name: item_id
+        sql: item_id
+        type: string
+
+      - name: currency
+        sql: currency
+        type: string
+
+      - name: status_raw
+        sql: status_raw
+        type: string
+
+      - name: is_open
+        sql: is_open
+        type: boolean
+        description: >
+          Ordered quantity exceeds what invoices have shipped against the
+          line. Where the source never closes an order by hand, a
+          line nobody will ever ship stays open until someone says otherwise.
+
+      - name: is_late
+        sql: is_late
+        type: boolean
+        description: Open past its promised date; never true for a line with no promised date.
+
+    measures:
+      - name: booked_amount
+        sql: line_amount
+        type: sum
+        description: The value ordered, in local currency, by order date.
+        drill_members: [order_id, customer_id, item_id, order_date, branch_id]
+
+      - name: open_amount
+        sql: open_amount
+        type: sum
+        description: The value still to ship, at each line's own price — the backlog.
+        drill_members: [order_id, customer_id, item_id, order_date, promised_date, branch_id]
+
+      - name: late_amount
+        sql: open_amount
+        type: sum
+        filters:
+          - sql: "{CUBE}.is_late"
+
+      - name: qty_ordered
+        sql: qty_ordered
+        type: sum
+
+      - name: qty_delivered
+        sql: qty_delivered
+        type: sum
+
+      - name: qty_open
+        sql: qty_open
+        type: sum
+
+      - name: line_count
+        sql: order_line_id
+        type: count
+
+      - name: open_line_count
+        sql: order_line_id
+        type: count
+        filters:
+          - sql: "{CUBE}.is_open"
+
+      - name: late_line_count
+        sql: order_line_id
+        type: count
+        filters:
+          - sql: "{CUBE}.is_late"

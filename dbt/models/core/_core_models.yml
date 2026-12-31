@@ -1,0 +1,300 @@
+version: 2
+
+models:
+  - name: fact_sales_line
+    description: >
+      One document line. The grain is fixed everywhere; what varies between
+      deployments is which states and accounts count, and that lives in seeds.
+    data_tests:
+      - not_empty
+    columns:
+      - name: invoice_line_id
+        description: >
+          The source system's own key for the line, carried through staging
+          untouched.
+        data_tests:
+          # The fact is built by joining four posting slots and two seeds back
+          # to one row per line. A duplicate key here means one of those joins
+          # fanned out, which multiplies money rather than losing it — the
+          # reconciliation sees the total move, this names the line.
+          - unique
+          - not_null
+
+  - name: dim_customer
+    description: >
+      One row per partner in the source catalogue. Codes are carried as the
+      source spells them, with the business's label beside each, and a segment
+      derived from the group code that separates export, domestic and sales
+      inside the group.
+    columns:
+      - name: customer_id
+        data_tests:
+          - unique
+          - not_null
+      - name: segment
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["export", "domestic", "internal", "other"]
+
+  - name: dim_date
+    description: >
+      One calendar day, with fiscal periods from cfg_calendar.
+    data_tests:
+      - not_empty
+    columns:
+      - name: date_day
+        data_tests:
+          - unique
+          - not_null
+
+  - name: dim_item
+    description: >
+      One item in the source catalogue.
+    data_tests:
+      - not_empty
+    columns:
+      - name: item_id
+        data_tests:
+          - unique
+          - not_null
+
+  - name: dim_supplier
+    description: >
+      One supplier.
+    data_tests:
+      - not_empty
+    columns:
+      - name: supplier_id
+        data_tests:
+          - unique
+          - not_null
+
+  - name: dim_branch
+    description: >
+      One unit the deployment holds data for — the value every fact carries
+      as branch_id — with the name the business gave it in cfg_code_label,
+      or the code itself where no name was given. Always built: it reads
+      only the entities every source must provide.
+    data_tests:
+      - not_empty
+    columns:
+      - name: branch_id
+        data_tests:
+          - unique
+          - not_null
+      - name: branch_name
+        data_tests:
+          - not_null
+
+  - name: dim_warehouse
+    description: >
+      One warehouse, carrying its branch.
+    data_tests:
+      - not_empty
+    columns:
+      - name: warehouse_id
+        data_tests:
+          - unique
+          - not_null
+      - name: branch_id
+        data_tests:
+          - not_null
+
+  - name: dim_account
+    description: >
+      One ledger account, classified by cfg_account_map.
+    data_tests:
+      - not_empty
+    columns:
+      - name: account_code
+        data_tests:
+          - unique
+          - not_null
+
+  - name: fact_gl_entry
+    description: >
+      One journal line, with the role of its account.
+    data_tests:
+      - not_empty
+    columns:
+      - name: gl_line_id
+        data_tests:
+          - unique
+          - not_null
+      - name: branch_id
+        data_tests:
+          - not_null
+
+  - name: fact_cash_movement
+    description: >
+      One receipt or payment line, signed.
+    data_tests:
+      - not_empty
+    columns:
+      - name: cash_movement_id
+        data_tests:
+          - unique
+          - not_null
+      - name: branch_id
+        data_tests:
+          - not_null
+      - name: direction
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["in", "out"]
+
+  - name: fact_cash_balance
+    description: >
+      Balance per cash account at each month end and today, derived from an
+      opening plus movements.
+    data_tests:
+      - not_empty
+      - unique_combination:
+          arguments:
+            combination: [snapshot_date, cash_account_code, branch_id]
+
+  - name: fact_ar_document
+    description: >
+      One receivable document with its open amount and aging as of the build.
+    data_tests:
+      - not_empty
+    columns:
+      - name: ar_document_id
+        data_tests:
+          - unique
+          - not_null
+      - name: branch_id
+        data_tests:
+          - not_null
+      - name: doc_type
+        description: >
+          invoice or credit_memo when the source keeps a receivable book; the
+          ledger's own document code when the document is derived from the
+          ledger, plus opening and unapplied_credit — see fact_ap_document.
+
+  - name: fact_ap_document
+    description: >
+      One payable document with its open amount and aging as of the build.
+    data_tests:
+      - not_empty
+    columns:
+      - name: ap_document_id
+        data_tests:
+          - unique
+          - not_null
+      - name: branch_id
+        data_tests:
+          - not_null
+      - name: doc_type
+        description: >
+          invoice or credit_memo when the source keeps a payable book; the
+          ledger's own document code when the document is derived from the
+          ledger, plus opening for the balance carried in on the first day
+          and unapplied_credit for what was paid beyond every document.
+
+  - name: fact_ar_settlement
+    description: >
+      One settlement of one receivable document. The source's own allocation
+      when it keeps one; otherwise derived from the ledger, oldest document
+      first, with the sum of open amounts per customer held equal to the
+      ledger by assert_ar_open_matches_ledger.
+    data_tests:
+      - not_empty
+    columns:
+      - name: ar_settlement_id
+        data_tests: [unique, not_null]
+      - name: ar_document_id
+        data_tests: [not_null]
+      - name: amount
+        data_tests: [not_null]
+
+  - name: fact_ap_settlement
+    description: One settlement of one payable document; see fact_ar_settlement.
+    data_tests:
+      - not_empty
+    columns:
+      - name: ap_settlement_id
+        data_tests: [unique, not_null]
+      - name: ap_document_id
+        data_tests: [not_null]
+      - name: amount
+        data_tests: [not_null]
+
+  - name: fact_ar_aging_snapshot
+    description: One receivable document per month end at which it was open.
+    data_tests:
+      - not_empty
+      - unique_combination:
+          arguments:
+            combination: [snapshot_date, ar_document_id]
+
+  - name: fact_ap_aging_snapshot
+    description: One payable document per month end at which it was open.
+    data_tests:
+      - not_empty
+      - unique_combination:
+          arguments:
+            combination: [snapshot_date, ap_document_id]
+
+  - name: fact_inventory_movement
+    description: >
+      One stock transaction, signed in the warehouse's direction.
+    data_tests:
+      - not_empty
+    columns:
+      - name: inventory_movement_id
+        data_tests:
+          - unique
+          - not_null
+      - name: branch_id
+        data_tests:
+          - not_null
+
+  - name: fact_inventory_balance
+    description: >
+      Stock per warehouse and item at each month end: as the source states
+      it, where it states balances; derived from an opening plus movements
+      where it does not. Where both are possible the statement is shown and
+      a test holds the derivation to it.
+    data_tests:
+      - not_empty
+      - unique_combination:
+          arguments:
+            combination: [snapshot_date, warehouse_id, item_id]
+
+  - name: fact_sales_order_line
+    description: >
+      One sales order line with what is still open on it.
+    data_tests:
+      - not_empty
+    columns:
+      - name: order_line_id
+        data_tests:
+          - unique
+          - not_null
+      - name: branch_id
+        data_tests:
+          - not_null
+
+  - name: fact_purchase_line
+    description: >
+      One purchase invoice line.
+    data_tests:
+      - not_empty
+    columns:
+      - name: purchase_line_id
+        data_tests:
+          - unique
+          - not_null
+      - name: branch_id
+        data_tests:
+          - not_null
+
+  - name: fact_target
+    description: Plan figures by month, branch and metric. May be empty.
+    data_tests:
+      - unique_combination:
+          arguments:
+            combination: [period_start, branch_id, metric]

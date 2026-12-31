@@ -1,0 +1,13 @@
+document,status_raw,is_counted,note
+sales_order,open,true,
+sales_order,closed,true,
+sales_order,cancelled,false,
+purchase_invoice,open,true,
+purchase_invoice,closed,true,
+purchase_invoice,cancelled,false,
+ar_document,open,true,
+ar_document,closed,true,
+ar_document,cancelled,false,
+ap_document,open,true,
+ap_document,closed,true,
+ap_document,cancelled,false,

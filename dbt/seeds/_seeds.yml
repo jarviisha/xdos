@@ -1,0 +1,190 @@
+version: 2
+
+seeds:
+  - name: cfg_status_map
+    description: >
+      Which document states count toward revenue, and which have reached the
+      ledger. An unmapped state is excluded rather than assumed, so adding a
+      state the source starts using is a deliberate act. is_posted is read
+      by the reconciliation against the ledger: a state whose revenue is not
+      yet booked cannot be expected to agree with the books, and comparing
+      it would report the business's own recognition lag as a defect.
+    config:
+      column_types:
+        status_raw: text
+        is_revenue: boolean
+        is_posted: boolean
+        note: text
+    columns:
+      - name: status_raw
+        data_tests:
+          - unique
+          - not_null
+
+  - name: cfg_account_map
+    description: >
+      What each ledger account means, matched by prefix so an unseen
+      sub-account is classified with its parent. The sales fact reads the
+      revenue and cogs rows; the ledger fact reads every row, and the
+      profit-and-loss and cash views are built from the roles here rather
+      than from account numbers repeated in a semantic layer.
+    config:
+      column_types:
+        # Text, not a number. These are account codes: read as integers they
+        # lose their leading structure, prefix matching stops working, and the
+        # model fails on the first trim — which is how this was found.
+        account_prefix: text
+        role: text
+        note: text
+    columns:
+      - name: account_prefix
+        data_tests:
+          - unique
+          - not_null
+      - name: role
+        data_tests:
+          - accepted_values:
+              arguments:
+                values:
+                  - revenue
+                  - revenue_deduction
+                  - cogs
+                  - selling_expense
+                  - admin_expense
+                  - financial_income
+                  - financial_expense
+                  - other_income
+                  - other_expense
+                  - income_tax
+                  - cash
+                  - bank
+                  - receivable
+                  - payable
+                  - inventory
+                  - tax_receivable
+                  - tax_payable
+                  - closing
+                  # Roles that carry no measure of their own: they name what
+                  # cash met on the other side of a posting, so a loan drawn
+                  # or a deposit placed is an inflow with a name rather than
+                  # one with none.
+                  - borrowing
+                  - investment
+                  - other_payable
+                  - other_receivable
+                  - payroll
+                  - advance
+                  - fixed_asset
+                  - deposit
+
+  - name: cfg_customer_segment
+    description: >
+      Which customer groups are export, domestic, internal to the group, or
+      not customers at all, matched on the longest prefix of the group code.
+      Internal is the one that moves a number: sales to companies in the same
+      group are not sales to the market, and a report that does not separate
+      them overstates the business by them. A group with no matching prefix
+      gets no segment, and a test fails the build if any sale lands there.
+    config:
+      column_types:
+        group_prefix: text
+        segment: text
+        label: text
+        note: text
+    columns:
+      - name: group_prefix
+        data_tests:
+          - unique
+          - not_null
+      - name: segment
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["export", "domestic", "internal", "other"]
+
+  - name: cfg_code_label
+    description: >
+      What the partner catalogue's codes mean, as the business reads them,
+      and the name of each unit the facts carry as branch_id. Labels only:
+      nothing joins on these to decide a number, so a code with no label
+      shows as the code.
+    config:
+      column_types:
+        field: text
+        code: text
+        label: text
+    columns:
+      - name: field
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["channel_code", "customer_type_code", "region_code", "suspended_code", "branch_id"]
+
+  - name: cfg_aging_bucket
+    description: >
+      How days past due are grouped for receivables and payables. Contiguous
+      and exhaustive: an open document always lands in exactly one bucket,
+      and a test fails the build if the buckets leave a gap or overlap.
+    config:
+      column_types:
+        bucket: text
+        days_from: integer
+        days_to: integer
+        label: text
+    columns:
+      - name: bucket
+        data_tests:
+          - unique
+          - not_null
+
+  - name: cfg_calendar
+    description: >
+      The fiscal calendar: which month the year starts on and which day the
+      week starts on. One row per key, read by the date dimension.
+    config:
+      column_types:
+        key: text
+        value: text
+        note: text
+    columns:
+      - name: key
+        data_tests:
+          - unique
+          - not_null
+
+  - name: cfg_document_status
+    description: >
+      Which states of an order, a purchase invoice, a receivable or a payable
+      count. The sales invoice keeps its own map in cfg_status_map because its
+      answer decides revenue and was settled first. An unmapped state is
+      excluded, so a state the source starts using is a deliberate row here.
+    config:
+      column_types:
+        document: text
+        status_raw: text
+        is_counted: boolean
+        note: text
+    columns:
+      - name: document
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["sales_order", "purchase_invoice", "ar_document", "ap_document"]
+
+  - name: cfg_target
+    description: >
+      Plan figures, by month, branch and metric. Not something an ERP holds;
+      the business supplies them. Empty means no plan, and the interface
+      shows no attainment rather than zero.
+    config:
+      column_types:
+        period: date
+        branch_id: text
+        metric: text
+        value: numeric(18,2)
+    columns:
+      - name: metric
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ["net_revenue", "gross_margin", "collections", "order_intake", "purchases"]

@@ -1,0 +1,36 @@
+cubes:
+  - name: Suppliers
+    sql_table: core.dim_supplier
+    description: The supplier list, one row per supplier as the source keeps it.
+
+    dimensions:
+      - name: supplier_id
+        sql: supplier_id
+        type: string
+        primary_key: true
+        public: true
+
+      - name: supplier_name
+        sql: supplier_name
+        type: string
+
+      - name: tax_code
+        sql: tax_code
+        type: string
+
+      - name: supplier_group_code
+        sql: supplier_group_code
+        type: string
+
+      - name: is_active
+        sql: is_active
+        type: boolean
+
+      - name: payment_terms_days
+        sql: payment_terms_days
+        type: number
+
+    measures:
+      - name: count
+        sql: supplier_id
+        type: count

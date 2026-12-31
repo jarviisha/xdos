@@ -1,0 +1,39 @@
+cubes:
+  - name: Accounts
+    sql_table: core.dim_account
+    description: >
+      The chart of accounts as the source spells it, with the role the
+      account map gives each account. An account with no role is still here,
+      so a ledger line on it can be seen rather than fall outside every total.
+
+    dimensions:
+      - name: account_code
+        sql: account_code
+        type: string
+        primary_key: true
+        public: true
+
+      - name: account_name
+        sql: account_name
+        type: string
+
+      - name: parent_code
+        sql: parent_code
+        type: string
+
+      - name: account_role
+        sql: account_role
+        type: string
+        description: >
+          revenue, revenue_deduction, cogs, selling_expense, admin_expense,
+          financial_income, financial_expense, other_income, other_expense,
+          income_tax, cash, bank, receivable, payable, inventory,
+          tax_receivable, tax_payable, closing, and the roles that only name
+          what cash met — borrowing, investment, other_payable,
+          other_receivable, payroll, advance, fixed_asset, deposit — or
+          null, for an account the map does not classify.
+
+    measures:
+      - name: count
+        sql: account_code
+        type: count

@@ -1,0 +1,147 @@
+cubes:
+  - name: CashMovements
+    sql_table: core.fact_cash_movement
+    description: >
+      One side of one posting on a receipt or payment document, on an account
+      the map calls cash or bank. Inflows and outflows are gross: a transfer
+      between two cash accounts is an outflow from one and an inflow to the
+      other, so the net is the figure that means cash moved, and the gross
+      flows read best per account.
+
+    joins:
+      - name: Accounts
+        sql: "{CUBE}.cash_account_code = {Accounts}.account_code"
+        relationship: many_to_one
+      - name: Customers
+        sql: "{CUBE}.partner_id = {Customers}.customer_id"
+        relationship: many_to_one
+
+    dimensions:
+      - name: cash_movement_id
+        sql: cash_movement_id
+        type: string
+        primary_key: true
+        public: true
+
+      - name: branch_id
+        sql: branch_id
+        type: string
+        description: The scope dimension. Query rewriting filters on it.
+
+      - name: movement_date
+        sql: movement_date
+        type: time
+
+      - name: cash_account_code
+        sql: cash_account_code
+        type: string
+
+      - name: cash_account_role
+        sql: cash_account_role
+        type: string
+        description: cash or bank.
+
+      - name: direction
+        sql: direction
+        type: string
+        description: in or out.
+
+      - name: partner_id
+        sql: partner_id
+        type: string
+
+      - name: doc_type
+        sql: doc_type
+        type: string
+
+      - name: doc_ref
+        sql: doc_ref
+        type: string
+
+      - name: currency
+        sql: currency
+        type: string
+
+      - name: counterpart_role
+        sql: counterpart_role
+        type: string
+        description: >
+          The role of the account on the other side of the posting:
+          receivable (a customer paid), payable (a supplier was paid), cash
+          or bank (the company's own money changing pockets), a loan, a tax,
+          an expense — or null where the account map has no role for it.
+
+      - name: is_transfer
+        sql: is_transfer
+        type: boolean
+        description: Both sides of the posting are the company's own cash or bank accounts.
+
+    measures:
+      - name: inflow
+        sql: signed_amount
+        type: sum
+        filters:
+          - sql: "{CUBE}.direction = 'in'"
+        drill_members: [doc_type, doc_ref, movement_date, cash_account_code, partner_id, branch_id]
+
+      - name: outflow
+        sql: "-signed_amount"
+        type: sum
+        filters:
+          - sql: "{CUBE}.direction = 'out'"
+        description: Outflows as a positive amount.
+        drill_members: [doc_type, doc_ref, movement_date, cash_account_code, partner_id, branch_id]
+
+      - name: net_flow
+        sql: signed_amount
+        type: sum
+        description: Inflows less outflows; transfers between cash accounts cancel here.
+
+      # The flows with the company's own transfers taken out: money that
+      # actually arrived from or left to somebody else.
+      # Transfers can be a large part of the gross.
+      - name: inflow_external
+        sql: signed_amount
+        type: sum
+        filters:
+          - sql: "{CUBE}.direction = 'in' and not {CUBE}.is_transfer"
+        description: Money arriving from outside the company.
+        drill_members: [doc_type, doc_ref, movement_date, cash_account_code, partner_id, branch_id]
+
+      - name: outflow_external
+        sql: "-signed_amount"
+        type: sum
+        filters:
+          - sql: "{CUBE}.direction = 'out' and not {CUBE}.is_transfer"
+        description: Money leaving to outside the company, as a positive amount.
+        drill_members: [doc_type, doc_ref, movement_date, cash_account_code, partner_id, branch_id]
+
+      - name: transfers
+        sql: signed_amount
+        type: sum
+        filters:
+          - sql: "{CUBE}.direction = 'in' and {CUBE}.is_transfer"
+        description: Money moved between the company's own accounts, counted once, on the receiving side.
+
+      - name: collections
+        sql: signed_amount
+        type: sum
+        filters:
+          - sql: "{CUBE}.direction = 'in' and {CUBE}.counterpart_role = 'receivable'"
+        description: >
+          Money received from customers against what they owed. A receipt
+          against a loan, a deposit or a tax refund is an inflow and not a
+          collection; this is the figure a collections plan is measured on.
+        drill_members: [doc_type, doc_ref, movement_date, partner_id, branch_id]
+
+      - name: supplier_payments
+        sql: "-signed_amount"
+        type: sum
+        filters:
+          - sql: "{CUBE}.direction = 'out' and {CUBE}.counterpart_role = 'payable'"
+        description: Money paid to suppliers against what was owed them, as a positive amount.
+        drill_members: [doc_type, doc_ref, movement_date, partner_id, branch_id]
+
+      - name: line_count
+        sql: cash_movement_id
+        type: count

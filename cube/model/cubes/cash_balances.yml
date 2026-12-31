@@ -1,0 +1,59 @@
+cubes:
+  - name: CashBalances
+    sql_table: core.fact_cash_balance
+    description: >
+      The balance of one cash or bank account at one month end, and today.
+      Derived, never collected: the opening the source states plus every
+      movement since, so a balance and its movements cannot disagree. A
+      snapshot cube: the rows of different snapshots must never be added
+      together, and the query layer refuses a query that would.
+
+    joins:
+      - name: Accounts
+        sql: "{CUBE}.cash_account_code = {Accounts}.account_code"
+        relationship: many_to_one
+
+    dimensions:
+      # The table has no single key column; one snapshot of one account in
+      # one branch is the row, and the join needs to tell rows apart.
+      - name: balance_id
+        sql: "{CUBE}.snapshot_date || '|' || {CUBE}.cash_account_code || '|' || {CUBE}.branch_id"
+        type: string
+        primary_key: true
+        public: false
+
+      - name: branch_id
+        sql: branch_id
+        type: string
+        description: The scope dimension. Query rewriting filters on it.
+
+      - name: snapshot_date
+        sql: snapshot_date
+        type: time
+        description: >
+          The day the balance is stated for: a month end, or today. A query
+          must break down by it at day or month granularity, or filter it to
+          one day.
+
+      - name: is_current
+        sql: is_current
+        type: boolean
+        description: True on the one snapshot taken today, false on every month end.
+
+      - name: cash_account_code
+        sql: cash_account_code
+        type: string
+
+    measures:
+      - name: balance
+        sql: balance
+        type: sum
+        description: >
+          Money on hand at the snapshot. Summed over accounts and branches
+          within one snapshot only; the split between cash and bank comes
+          from Accounts.account_role.
+        drill_members: [snapshot_date, cash_account_code, branch_id]
+
+      - name: account_count
+        type: count
+        description: Accounts carrying a balance at the snapshot.

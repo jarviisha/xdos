@@ -1,0 +1,153 @@
+cubes:
+  - name: Sales
+    # The convention that lets `rls verify` find every fact cube without a
+    # second list to keep in step: a fact cube is one whose table matches
+    # core.fact_%.
+    sql_table: core.fact_sales_line
+    description: One row per document line, after the business rules in cfg_* have been applied.
+
+    joins:
+      # Dimension cubes only. Joining a second fact cube here multiplies every
+      # measure through the join and answers HTTP 200 while doing it.
+      - name: Customers
+        sql: "{CUBE}.customer_id = {Customers}.customer_id"
+        relationship: many_to_one
+
+    dimensions:
+      # Required because this cube declares a join: without it the engine
+      # cannot tell one fact row from another when rolling up through the
+      # join, and it refuses to compile rather than answer with a number that
+      # counts a line twice.
+      - name: invoice_line_id
+        sql: invoice_line_id
+        type: string
+        primary_key: true
+        public: true
+
+      - name: branch_id
+        sql: branch_id
+        type: string
+        description: The scope dimension. Query rewriting filters on it.
+
+      - name: revenue_date
+        sql: revenue_date
+        type: time
+        description: The date the rules in cfg_* recognise revenue on.
+
+      - name: doc_date
+        sql: doc_date
+        type: time
+        description: The document's own date, kept for tracing back to the source.
+
+      - name: currency
+        sql: currency
+        type: string
+
+      - name: posting_state
+        sql: posting_state
+        type: string
+        description: >
+          Whether the document has been posted to the ledger: C has, K has
+          not. Export invoices stay in K, because their posting runs outside
+          this flag, and a third of revenue sits there. A K line carries a
+          provisional FX rate, so its local-currency amount is provisional
+          too; reconcile C against the ledger and K against the export book.
+
+      - name: item_id
+        sql: item_id
+        type: string
+
+      - name: item_name
+        sql: item_name
+        type: string
+
+      - name: invoice_id
+        sql: invoice_id
+        type: string
+
+      - name: is_costed
+        sql: "{CUBE}.cogs_amount is not null"
+        type: boolean
+        description: >
+          Whether the source has written a cost for this line yet. About a
+          third of a closed month has not been costed, and the share is far
+          higher on foreign-currency sales, so this is a dimension people will
+          want to slice by rather than a technicality.
+
+    measures:
+      # Drill members are what a chart opens into when someone clicks a bar:
+      # the rows behind the number, one document line each. They are
+      # dimensions only, so a drill that wants the money on each row asks for
+      # the measure alongside them.
+      - name: net_revenue
+        sql: net_amount
+        type: sum
+        description: Revenue on every line, costed or not.
+        drill_members: [invoice_id, item_id, item_name, revenue_date, branch_id]
+
+      - name: cogs
+        sql: cogs_amount
+        type: sum
+
+      - name: net_revenue_costed
+        sql: net_amount
+        type: sum
+        filters:
+          - sql: "{CUBE}.cogs_amount is not null"
+        description: Revenue on the lines that have a cost, which is what margin can be taken over.
+
+      - name: uncosted_revenue
+        sql: net_amount
+        type: sum
+        filters:
+          - sql: "{CUBE}.cogs_amount is null"
+        description: >
+          The revenue margin cannot be computed on. Exposed rather than hidden:
+          a margin is only as meaningful as the share of revenue it covers.
+
+      # Subtracting over the same set of lines on both sides. Written against
+      # net_revenue it would take the whole revenue and only the cost that has
+      # been written, and the difference would not be a margin — it would be
+      # the uncosted remainder wearing a margin's name.
+      - name: gross_margin
+        sql: "{net_revenue_costed} - {cogs}"
+        type: number
+        # is_costed is here and nowhere else: margin is taken over the costed
+        # lines only, so a drill that hid the flag would show lines the figure
+        # never included, and adding them up would not reach it.
+        drill_members: [invoice_id, item_id, item_name, revenue_date, branch_id, is_costed]
+
+      - name: gross_margin_pct
+        sql: "case when {net_revenue_costed} = 0 then null
+                   else {gross_margin} / {net_revenue_costed} end"
+        type: number
+
+      - name: line_count
+        sql: invoice_line_id
+        type: count
+        drill_members: [invoice_id, item_id, item_name, revenue_date, branch_id]
+
+      - name: invoice_count
+        sql: invoice_id
+        type: count_distinct
+        description: >
+          Does not roll up, so any query containing it falls through to
+          Postgres and scans the fact table. Deliberately absent from the
+          pre-aggregation below, and best kept off default views until the
+          approximate-versus-exact question is settled.
+
+    # No pre-aggregation is declared, and that is a measured decision rather
+    # than an omission.
+    #
+    # On three years of data the dashboard query takes 428ms straight from the
+    # fact table, against a budget of three seconds. A rollup takes it to 20ms
+    # — twenty times faster, on a query that was never at risk, in exchange for
+    # a second container, a CPU generation requirement, and an hour of
+    # staleness that /api/meta does not describe because that field reports
+    # collection rather than rollup refresh.
+    #
+    # Turn one on when a query measured on production hardware approaches a
+    # second, not before. The check in `xdos rls verify --cube` is already
+    # written: whatever rollup is added has to carry branch_id, because the
+    # scope filter is injected before Cube matches a rollup and one without it
+    # is missed by exactly the users who are scoped.

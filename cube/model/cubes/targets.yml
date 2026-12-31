@@ -1,0 +1,42 @@
+cubes:
+  - name: Targets
+    sql_table: core.fact_target
+    description: >
+      The plan: one figure per month, branch and metric, straight from the
+      seed the business supplies. Empty when it has supplied none, and the
+      interface shows no attainment then rather than zero percent. Attainment
+      itself is not a measure here — the actual lives in another fact cube,
+      and two fact cubes never meet in one query — so the interface asks for
+      the actual and the target separately and divides.
+
+    dimensions:
+      - name: target_id
+        sql: "{CUBE}.period_start || '|' || {CUBE}.branch_id || '|' || {CUBE}.metric"
+        type: string
+        primary_key: true
+        public: false
+
+      - name: branch_id
+        sql: branch_id
+        type: string
+        description: The scope dimension. Query rewriting filters on it.
+
+      - name: period_start
+        sql: period_start
+        type: time
+        description: The first day of the month the figure is planned for.
+
+      - name: metric
+        sql: metric
+        type: string
+        description: >
+          Which actual the figure is a plan for: net_revenue, gross_margin,
+          collections, order_intake or purchases. Filter on exactly one; a
+          sum across metrics adds revenue to purchases.
+
+    measures:
+      - name: target_value
+        sql: target_value
+        type: sum
+        description: The planned figure, in local currency.
+        drill_members: [period_start, metric, branch_id]

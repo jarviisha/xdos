@@ -1,0 +1,159 @@
+# One deployment, one stack, one host. Six containers and a minimum of 8GB.
+#
+# Only caddy is published. Every other service uses `expose`, which makes it
+# reachable inside this network and nowhere else. A stray `ports:` on cube
+# would hand the browser a direct route past the only place scope is enforced.
+name: xdos
+
+# Every service reads one file: .env beside this one, which is everything this
+# deployment differs by that is not in its database — where the database is,
+# the keys it signs with, and where it keeps the sql it wrote itself. A
+# deployment that still keeps its settings under tenants/<name>/ points at
+# them with XDOS_ENV_FILE, which is how the ones that predate the single file
+# keep running.
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    expose: ["5432"]
+    env_file: ${XDOS_ENV_FILE:-./.env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      # Other services wait on this rather than on the container existing:
+      # postgres accepts connections a second or two after the process starts,
+      # and a service that starts in that gap fails in a way that looks like a
+      # configuration error.
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  xdos:
+    build: .
+    restart: unless-stopped
+    command: ["serve"]
+    expose: ["8080"]
+    env_file: ${XDOS_ENV_FILE:-./.env}
+    volumes:
+      # What this deployment keeps of its own, read to describe it on the
+      # console. Read-only and the same mount the collector has: the api
+      # explains a deployment's files, it never writes them.
+      - ./data:/data:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Collection is a scheduled run, not a service: cron on the host calls
+  # `docker compose run --rm etl`. A ticker inside a process dies quietly; a
+  # cron job that fails leaves an exit code somebody can alert on.
+  etl:
+    build: .
+    profiles: ["jobs"]
+    command: ["etl"]
+    env_file: ${XDOS_ENV_FILE:-./.env}
+    volumes:
+      - ./data:/data:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  dbt:
+    build:
+      context: .
+      dockerfile: dbt/Dockerfile
+    profiles: ["jobs"]
+    command: ["build"]
+    env_file: ${XDOS_ENV_FILE:-./.env}
+    # The one part of a deployment that is still a file: the staging models
+    # for payloads no declaration can describe, and the macros that say what
+    # its system means. A folder the deployment owns, mounted rather than
+    # built into an image, so changing one is not a release — and read-only,
+    # because a transform run reads a deployment's sql and never writes it.
+    # Everything else it needs comes from its database.
+    environment:
+      DBT_PROFILES_DIR: /dbt
+      # The project is mounted read-only, so what a run writes — compiled
+      # SQL, the run log — goes to the container's own disk and dies with it.
+      DBT_TARGET_PATH: /tmp/dbt/target
+      DBT_LOG_PATH: /tmp/dbt/logs
+    volumes:
+      - ./dbt:/dbt:ro
+      - ./data:/data:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  cube:
+    image: cubejs/cube:v1.7.36
+    restart: unless-stopped
+    expose: ["4000"]
+    env_file: ${XDOS_ENV_FILE:-./.env}
+    environment:
+      # Only what is true of every deployment. Everything a deployment decides
+      # — database name, the semantic layer's own password — comes from its
+      # .env above, so there is one file to read to know what a stack runs on.
+      CUBEJS_DB_TYPE: postgres
+      CUBEJS_DB_HOST: postgres
+    volumes:
+      # The model and the scope hook ship with the backend image in a release;
+      # mounted here so a development stack picks up edits without a rebuild.
+      - ./cube:/cube/conf:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      cube-store:
+        condition: service_started
+
+  cube-store:
+    # Mandatory, not an optimisation. With development mode off the semantic
+    # layer will not answer a single query without it: this is its queue and
+    # cache driver as well as where pre-aggregations live.
+    # Must match the Cube version above. On a CPU without AVX2 — anything
+    # before 2013 — set CUBESTORE_TAG=v1.7.36-non-avx: the default build dies
+    # on an illegal instruction before it logs anything, and without this
+    # service Cube answers nothing at all.
+    image: cubejs/cubestore:${CUBESTORE_TAG:-v1.7.36}
+    restart: unless-stopped
+    expose: ["3030"]
+    volumes:
+      # A cache, rebuilt from Postgres. Deliberately not in any backup.
+      - cubestore:/cube/data
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      # The site address the edge serves, and the only setting it needs: it
+      # gets this one value rather than the deployment's env file, because a
+      # proxy has no business holding the session key or a database password.
+      # A bare hostname makes caddy obtain its own certificate; prefix it with
+      # http:// when another proxy on the host terminates TLS in front of it.
+      XDOS_DOMAIN: ${XDOS_DOMAIN:?set XDOS_DOMAIN to the address caddy serves}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # The frontend is a tarball unpacked here, not a container. Rolling it
+      # back is unpacking the previous one and reloading.
+      - ./web:/srv/web:ro
+      # The operator's console, built from console/ in this repository. A
+      # separate bundle from the app above, on its own path, so replacing one
+      # never takes the other down. The source folder is mounted and the edge
+      # serves the bundle inside it: naming console/dist here would have the
+      # container runtime create that folder on a checkout where nothing has
+      # been built yet, owned by root, and the next build could not write it.
+      - ./console:/srv/console:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - xdos
+      - cube
+
+volumes:
+  pgdata:
+  cubestore:
+  caddy-data:
+  caddy-config:

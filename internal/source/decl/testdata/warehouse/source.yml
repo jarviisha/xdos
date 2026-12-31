@@ -1,0 +1,34 @@
+# A source read straight from its own tables, as a deployment on SQL Server
+# describes one: one statement per entity, a keyset the framework binds, and
+# no mapping declared at all — every staging model of a source like this is
+# written by hand.
+name: warehouse
+kind: sql
+driver: sqlserver
+dsn: ${WAREHOUSE_DSN}
+timeout: 120s
+
+derives: [receivables]
+
+entities:
+  account:
+    sql: |
+      select top (@size) * from accounts
+      where code > @cursor_1
+      order by code
+    id_field: code
+    cursor_fields: [code]
+    cursor_start: ['']
+    page_size: 1000
+    full: true
+
+  invoice:
+    sql: |
+      select top (@size) * from invoices
+      where id > @cursor_1
+      order by id
+    id_field: id
+    cursor_fields: [id]
+    cursor_start: [0]
+    page_size: 500
+    full: true

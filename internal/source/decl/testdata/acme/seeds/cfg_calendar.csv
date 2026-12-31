@@ -1,0 +1,4 @@
+key,value,note
+fiscal_year_start_month,1,calendar year
+week_start_dow,1,"ISO: 1 = Monday"
+history_start,2018-01-01,first day the calendar dimension covers

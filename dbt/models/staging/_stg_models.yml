@@ -1,0 +1,710 @@
+version: 2
+
+# The staging contract, enforced. Every model here is built only if it returns
+# exactly these columns with exactly these types, whichever source produced it:
+# the two folders under staging/ are two spellings of one table, and this file
+# is the one that says what the table is. A source that needs another column
+# here needs a tile that reads it first.
+#
+# Amounts are numeric without a declared precision: the platform compares the
+# type name and lets each source keep the scale its system stores, which is
+# information rather than noise.
+
+models:
+  - name: stg_invoice_line
+    description: >
+      One row per document line. Technical normalisation only: trimmed keys,
+      typed values, text taken from the readable copy of each field. No
+      business rule is applied here, and the posting slots are carried through
+      untouched because which of them is revenue is a rule, not a fact.
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: invoice_line_id
+        data_type: text
+        description: >
+          The source's own transaction id. A GUID, unique across the monthly
+          tables the API unions together — which the identity column beside it
+          is not.
+        # The net that catches a deduplication failure. Without it a line
+        # edited twice appears twice, every join in core fans out, and every
+        # total is multiplied by a number nobody can see.
+        data_tests: [unique, not_null]
+      - name: invoice_no
+        data_type: text
+      - name: line_no
+        data_type: text
+      - name: doc_type
+        data_type: text
+      - name: invoice_series
+        data_type: text
+      - name: doc_date
+        data_type: date
+        data_tests: [not_null]
+      - name: customer_id
+        data_type: text
+      - name: branch_id
+        data_type: text
+        description: >
+          The scope dimension. Row filtering keys on it.
+        data_tests: [not_null]
+      - name: item_id
+        data_type: text
+      - name: warehouse_id
+        data_type: text
+      - name: item_name
+        data_type: text
+      - name: customer_name
+        data_type: text
+      - name: description
+        data_type: text
+      - name: status_raw
+        data_type: text
+      - name: currency
+        data_type: text
+        # Not a guard against unknown currencies so much as an alarm the
+        # first time a third one appears: every amount in this model exists
+        # in two currencies and the rules for converting them are per
+        # deployment.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [VND, USD]
+      - name: fx_rate
+        data_type: numeric
+      - name: fx_rate_accounting
+        data_type: numeric
+      - name: qty
+        data_type: numeric
+        data_tests: [not_null]
+      - name: uom
+        data_type: text
+      - name: qty_base
+        data_type: numeric
+      - name: uom_base
+        data_type: text
+      - name: uom_factor
+        data_type: numeric
+      - name: posting1_debit
+        data_type: text
+      - name: posting1_credit
+        data_type: text
+      - name: posting1_amount
+        data_type: numeric
+      - name: posting1_amount_fx
+        data_type: numeric
+      - name: posting2_debit
+        data_type: text
+      - name: posting2_credit
+        data_type: text
+      - name: posting2_amount
+        data_type: numeric
+      - name: posting2_amount_fx
+        data_type: numeric
+      - name: posting3_debit
+        data_type: text
+      - name: posting3_credit
+        data_type: text
+      - name: posting3_amount
+        data_type: numeric
+      - name: posting4_debit
+        data_type: text
+      - name: posting4_credit
+        data_type: text
+      - name: posting4_amount
+        data_type: numeric
+      - name: priced_amount
+        data_type: numeric
+      - name: priced_amount_fx
+        data_type: numeric
+      - name: unit_price
+        data_type: numeric
+      - name: unit_price_fx
+        data_type: numeric
+      - name: vat_amount
+        data_type: numeric
+      - name: return_doc_no
+        data_type: text
+      - name: return_line_no
+        data_type: text
+      - name: order_line_id
+        data_type: text
+        description: >
+          The order line this invoice line ships, by the order line's own id;
+          null when the source does not link the two. It is how a source
+          whose orders are never closed by hand learns what has been
+          delivered.
+      - name: fetched_at
+        data_type: timestamptz
+
+  - name: stg_customer
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: customer_id
+        data_type: text
+      - name: customer_name
+        data_type: text
+      - name: address
+        data_type: text
+      - name: tax_code
+        data_type: text
+      - name: customer_group_code
+        data_type: text
+      - name: customer_type_code
+        data_type: text
+      - name: channel_code
+        data_type: text
+      - name: region_code
+        data_type: text
+      - name: suspended_code
+        data_type: text
+      - name: source_modified_at
+        data_type: timestamptz
+      - name: payment_terms_days
+        data_type: integer
+        description: >
+          Days from document date to due date, as the source records them for
+          the customer; null when it records none. The receivables built from
+          the ledger take their due dates from here, because the ledger knows
+          no due date.
+      - name: fetched_at
+        data_type: timestamptz
+
+  - name: stg_item
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: item_id
+        data_type: text
+        data_tests: [unique, not_null]
+      - name: item_name
+        data_type: text
+      - name: item_group_code
+        data_type: text
+      - name: uom
+        data_type: text
+      - name: is_active
+        data_type: boolean
+      - name: fetched_at
+        data_type: timestamptz
+
+  - name: stg_supplier
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: supplier_id
+        data_type: text
+        data_tests: [unique, not_null]
+      - name: supplier_name
+        data_type: text
+      - name: tax_code
+        data_type: text
+      - name: supplier_group_code
+        data_type: text
+      - name: is_active
+        data_type: boolean
+      - name: payment_terms_days
+        data_type: integer
+      - name: fetched_at
+        data_type: timestamptz
+
+  - name: stg_warehouse
+    description: >
+      One row per warehouse per branch. A source that holds stock per branch
+      reports the same warehouse code under several, with a different balance
+      in each, so the id carries the branch.
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: warehouse_id
+        data_type: text
+        data_tests: [unique, not_null]
+      - name: warehouse_name
+        data_type: text
+      - name: branch_id
+        data_type: text
+        data_tests: [not_null]
+      - name: fetched_at
+        data_type: timestamptz
+
+  - name: stg_account
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: account_code
+        data_type: text
+        data_tests: [unique, not_null]
+      - name: account_name
+        data_type: text
+      - name: parent_code
+        data_type: text
+      - name: is_active
+        data_type: boolean
+      - name: fetched_at
+        data_type: timestamptz
+
+  - name: stg_gl_entry
+    description: >
+      One row per account line: each posting the source returns becomes its
+      debit side and its credit side. Every journal balances by construction,
+      so the balance test is a test of collection.
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: gl_line_id
+        data_type: text
+        data_tests: [unique, not_null]
+      - name: journal_id
+        data_type: text
+      - name: line_no
+        data_type: integer
+      - name: posting_date
+        data_type: date
+        data_tests: [not_null]
+      - name: account_code
+        data_type: text
+        data_tests: [not_null]
+      - name: debit_amount
+        data_type: numeric
+      - name: credit_amount
+        data_type: numeric
+      - name: partner_id
+        data_type: text
+      - name: branch_id
+        data_type: text
+        data_tests: [not_null]
+      - name: doc_type
+        data_type: text
+      - name: doc_ref
+        data_type: text
+      - name: currency
+        data_type: text
+      - name: fx_rate
+        data_type: numeric
+      - name: memo
+        data_type: text
+      - name: item_id
+        data_type: text
+        description: >
+          The item a line moves, where the system posts stock through the
+          ledger; null on every other line. With warehouse_id and qty it is
+          what lets stock movements and purchases be derived from the ledger
+          for a source that keeps no stock book.
+      - name: warehouse_id
+        data_type: text
+      - name: qty
+        data_type: numeric
+      - name: fetched_at
+        data_type: timestamptz
+
+  - name: stg_cash_movement
+    description: >
+      Both sides of every posting on a receipt or payment, one row each. Which
+      side is money is the account map's decision, taken in core; here every
+      side is present so that it can be.
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: cash_movement_id
+        data_type: text
+        data_tests: [unique, not_null]
+      - name: movement_date
+        data_type: date
+        data_tests: [not_null]
+      - name: cash_account_code
+        data_type: text
+      - name: partner_id
+        data_type: text
+      - name: branch_id
+        data_type: text
+        data_tests: [not_null]
+      - name: direction
+        data_type: text
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [in, out]
+      - name: amount
+        data_type: numeric
+      - name: amount_orig
+        data_type: numeric
+      - name: currency
+        data_type: text
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [VND, USD, EUR]
+      - name: fx_rate
+        data_type: numeric
+      - name: doc_type
+        data_type: text
+      - name: doc_ref
+        data_type: text
+      - name: memo
+        data_type: text
+      - name: counterpart_account_code
+        data_type: text
+        description: >
+          The account on the other side of the posting. Which role it has —
+          a receivable, a payable, a loan, another cash account — is what
+          says whether money came from a customer, went to a supplier, or
+          only moved between the company's own accounts; core decides that
+          from the account map, and this column is what it decides on.
+      - name: fetched_at
+        data_type: timestamptz
+
+  - name: stg_cash_opening
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: cash_account_code
+        data_type: text
+      - name: branch_id
+        data_type: text
+      - name: as_of_date
+        data_type: date
+      - name: balance
+        data_type: numeric
+      - name: fetched_at
+        data_type: timestamptz
+
+  - name: stg_ar_opening
+    description: >
+      The receivable balance of one customer in one branch on the day the
+      source's history begins, for a source that has no receivable book of
+      its own. With the ledger from that day on, it is what makes a
+      receivable document and its settlement derivable at all; without it
+      every receipt after the opening looks like it paid an invoice the
+      system still holds, and the aging reads better than the truth.
+    config:
+      contract:
+        enforced: true
+    data_tests:
+      - unique_combination:
+          arguments:
+            combination: [customer_id, branch_id]
+    columns:
+      - name: customer_id
+        data_type: text
+        data_tests: [not_null]
+      - name: branch_id
+        data_type: text
+        data_tests: [not_null]
+      - name: as_of_date
+        data_type: date
+        data_tests: [not_null]
+      - name: balance
+        data_type: numeric
+        description: Signed — negative when the customer is in credit.
+        data_tests: [not_null]
+      - name: fetched_at
+        data_type: timestamptz
+
+  - name: stg_ar_document
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: ar_document_id
+        data_type: text
+      - name: doc_type
+        data_type: text
+      - name: doc_no
+        data_type: text
+      - name: doc_date
+        data_type: date
+      - name: due_date
+        data_type: date
+      - name: customer_id
+        data_type: text
+      - name: branch_id
+        data_type: text
+      - name: currency
+        data_type: text
+      - name: fx_rate
+        data_type: numeric
+      - name: total_amount
+        data_type: numeric
+      - name: total_amount_orig
+        data_type: numeric
+      - name: paid_amount
+        data_type: numeric
+      - name: last_settled_at
+        data_type: date
+      - name: status_raw
+        data_type: text
+      - name: fetched_at
+        data_type: timestamptz
+
+  - name: stg_ar_settlement
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: ar_settlement_id
+        data_type: text
+      - name: ar_document_id
+        data_type: text
+      - name: settled_at
+        data_type: date
+      - name: amount
+        data_type: numeric
+      - name: fetched_at
+        data_type: timestamptz
+
+  - name: stg_ap_opening
+    description: The payable mirror of stg_ar_opening.
+    config:
+      contract:
+        enforced: true
+    data_tests:
+      - unique_combination:
+          arguments:
+            combination: [supplier_id, branch_id]
+    columns:
+      - name: supplier_id
+        data_type: text
+        data_tests: [not_null]
+      - name: branch_id
+        data_type: text
+        data_tests: [not_null]
+      - name: as_of_date
+        data_type: date
+        data_tests: [not_null]
+      - name: balance
+        data_type: numeric
+        data_tests: [not_null]
+      - name: fetched_at
+        data_type: timestamptz
+
+  - name: stg_ap_document
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: ap_document_id
+        data_type: text
+      - name: doc_type
+        data_type: text
+      - name: doc_no
+        data_type: text
+      - name: doc_date
+        data_type: date
+      - name: due_date
+        data_type: date
+      - name: supplier_id
+        data_type: text
+      - name: branch_id
+        data_type: text
+      - name: currency
+        data_type: text
+      - name: fx_rate
+        data_type: numeric
+      - name: total_amount
+        data_type: numeric
+      - name: total_amount_orig
+        data_type: numeric
+      - name: paid_amount
+        data_type: numeric
+      - name: last_settled_at
+        data_type: date
+      - name: status_raw
+        data_type: text
+      - name: fetched_at
+        data_type: timestamptz
+
+  - name: stg_ap_settlement
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: ap_settlement_id
+        data_type: text
+      - name: ap_document_id
+        data_type: text
+      - name: settled_at
+        data_type: date
+      - name: amount
+        data_type: numeric
+      - name: fetched_at
+        data_type: timestamptz
+
+  - name: stg_inventory_movement
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: inventory_movement_id
+        data_type: text
+      - name: movement_date
+        data_type: date
+      - name: warehouse_id
+        data_type: text
+      - name: item_id
+        data_type: text
+      - name: movement_type
+        data_type: text
+      - name: qty
+        data_type: numeric
+      - name: value
+        data_type: numeric
+      - name: doc_type
+        data_type: text
+      - name: doc_ref
+        data_type: text
+      - name: fetched_at
+        data_type: timestamptz
+
+  - name: stg_inventory_opening
+    config:
+      contract:
+        enforced: true
+    data_tests:
+      - unique_combination:
+          arguments:
+            combination: [warehouse_id, item_id]
+    columns:
+      - name: warehouse_id
+        data_type: text
+        data_tests: [not_null]
+      - name: item_id
+        data_type: text
+        data_tests: [not_null]
+      - name: as_of_date
+        data_type: date
+      - name: qty
+        data_type: numeric
+        data_tests: [not_null]
+      - name: value
+        data_type: numeric
+      - name: fetched_at
+        data_type: timestamptz
+
+  - name: stg_inventory_balance
+    description: >
+      Stock of an item in a warehouse at the end of a day, as the source
+      states it — a balance the source reports, not one derived here. One
+      row per warehouse, item and date; a source that states balances at
+      every month end needs no opening and no movements for its stock.
+    config:
+      contract:
+        enforced: true
+    data_tests:
+      - unique_combination:
+          arguments:
+            combination: [warehouse_id, item_id, as_of_date]
+    columns:
+      - name: warehouse_id
+        data_type: text
+        data_tests: [not_null]
+      - name: item_id
+        data_type: text
+        data_tests: [not_null]
+      - name: as_of_date
+        data_type: date
+        data_tests: [not_null]
+      - name: qty
+        data_type: numeric
+        data_tests: [not_null]
+      - name: value
+        data_type: numeric
+      - name: fetched_at
+        data_type: timestamptz
+
+  - name: stg_sales_order_line
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: order_line_id
+        data_type: text
+        data_tests: [unique, not_null]
+      - name: order_id
+        data_type: text
+      - name: line_no
+        data_type: integer
+      - name: order_date
+        data_type: date
+        data_tests: [not_null]
+      - name: promised_date
+        data_type: date
+      - name: customer_id
+        data_type: text
+      - name: branch_id
+        data_type: text
+        data_tests: [not_null]
+      - name: item_id
+        data_type: text
+      - name: qty_ordered
+        data_type: numeric
+        data_tests: [not_null]
+      - name: qty_delivered
+        data_type: numeric
+      - name: unit_price
+        data_type: numeric
+      - name: line_amount
+        data_type: numeric
+      - name: line_amount_orig
+        data_type: numeric
+      - name: currency
+        data_type: text
+      - name: fx_rate
+        data_type: numeric
+      - name: status_raw
+        data_type: text
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [open, closed, cancelled]
+      - name: fetched_at
+        data_type: timestamptz
+
+  - name: stg_purchase_line
+    config:
+      contract:
+        enforced: true
+    columns:
+      - name: purchase_line_id
+        data_type: text
+      - name: invoice_id
+        data_type: text
+      - name: line_no
+        data_type: integer
+      - name: doc_date
+        data_type: date
+      - name: supplier_id
+        data_type: text
+      - name: branch_id
+        data_type: text
+      - name: warehouse_id
+        data_type: text
+      - name: item_id
+        data_type: text
+      - name: qty
+        data_type: numeric
+      - name: uom
+        data_type: text
+      - name: net_amount
+        data_type: numeric
+      - name: net_amount_orig
+        data_type: numeric
+      - name: vat_amount
+        data_type: numeric
+      - name: currency
+        data_type: text
+      - name: fx_rate
+        data_type: numeric
+      - name: status_raw
+        data_type: text
+      - name: fetched_at
+        data_type: timestamptz

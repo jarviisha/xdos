@@ -1,0 +1,20 @@
+# One database, described in one place.
+#
+# dbt needs a connection in parts; the deployment already has it whole, in
+# XDOS_DATABASE_URL. Splitting it here rather than adding five more variables
+# keeps one source of truth: five variables that can disagree with the url the
+# collector uses is five ways for dbt to build tables in a database nobody
+# reads. The expressions are inline because a {% raw %}{% set %}{% endraw %}
+# block at the top of this file is read as yaml before it is read as jinja.
+xdos:
+  target: default
+  outputs:
+    default:
+      type: postgres
+      host: "{{ env_var('XDOS_DATABASE_URL').split('@')[1].split('/')[0].split(':')[0] }}"
+      port: "{{ (env_var('XDOS_DATABASE_URL').split('@')[1].split('/')[0] ~ ':5432').split(':')[1] | int }}"
+      user: "{{ env_var('XDOS_DATABASE_URL').split('//')[1].split(':')[0].split('@')[0] }}"
+      password: "{{ (env_var('XDOS_DATABASE_URL').split('//')[1].split('@')[0] ~ ':').split(':')[1] }}"
+      dbname: "{{ env_var('XDOS_DATABASE_URL').split('@')[1].split('/')[1].split('?')[0] }}"
+      schema: stg
+      threads: 4

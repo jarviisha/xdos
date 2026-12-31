@@ -1,0 +1,7 @@
+{
+  "rows": [
+    {"voucher": "J-1", "line": 1, "slot": 1, "date": "02/01/2026", "account": "511", "debit": 0, "credit": 1500000},
+    {"voucher": "J-1", "line": 1, "slot": 2, "date": "02/01/2026", "account": "131", "debit": 1500000, "credit": 0}
+  ],
+  "next": ""
+}

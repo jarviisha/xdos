@@ -1,0 +1,27 @@
+cubes:
+  - name: Branches
+    sql_table: core.dim_branch
+    description: >
+      One row per unit the deployment holds data for, with its name. The
+      value is what every fact carries as branch_id, so this is the list a
+      picker offers and the name a table shows beside the code. Scoped like
+      a fact, because the list of units is itself what a token may or may
+      not see.
+
+    dimensions:
+      - name: branch_id
+        sql: branch_id
+        type: string
+        primary_key: true
+        public: true
+        description: The scope dimension. Query rewriting filters on it.
+
+      - name: branch_name
+        sql: branch_name
+        type: string
+        description: The business's name for the unit, or the code where none was given.
+
+    measures:
+      - name: count
+        sql: branch_id
+        type: count

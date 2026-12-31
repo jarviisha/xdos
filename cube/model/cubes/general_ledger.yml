@@ -1,0 +1,188 @@
+cubes:
+  - name: GeneralLedger
+    sql_table: core.fact_gl_entry
+    description: >
+      One journal line, with its account's role. The profit and loss is read
+      from here: every result measure is a sum over the lines whose account
+      carries the role, and every one of them leaves the period-close journals
+      out — those move the result accounts to the closing account at month
+      end, and summed in they would make a closed month read as zero.
+
+    joins:
+      - name: Accounts
+        sql: "{CUBE}.account_code = {Accounts}.account_code"
+        relationship: many_to_one
+      # The partner on a line is a customer on the revenue and receivable
+      # lines, and the join is what lets recognised revenue be split by
+      # segment — sales inside the group apart from sales to the world. On a
+      # line whose partner is a supplier or nobody the join finds no row,
+      # and the line falls into the null segment rather than out of a total.
+      - name: Customers
+        sql: "{CUBE}.partner_id = {Customers}.customer_id"
+        relationship: many_to_one
+
+    dimensions:
+      - name: gl_line_id
+        sql: gl_line_id
+        type: string
+        primary_key: true
+        public: true
+
+      - name: branch_id
+        sql: branch_id
+        type: string
+        description: The scope dimension. Query rewriting filters on it.
+
+      - name: posting_date
+        sql: posting_date
+        type: time
+
+      - name: account_code
+        sql: account_code
+        type: string
+
+      - name: account_role
+        sql: account_role
+        type: string
+
+      - name: journal_id
+        sql: journal_id
+        type: string
+
+      - name: doc_type
+        sql: doc_type
+        type: string
+        description: The source's own document type code.
+
+      - name: doc_ref
+        sql: doc_ref
+        type: string
+
+      - name: partner_id
+        sql: partner_id
+        type: string
+
+      - name: currency
+        sql: currency
+        type: string
+
+      - name: is_closing
+        sql: is_closing
+        type: boolean
+        description: >
+          Whether the line belongs to a period-close journal. Every result
+          measure below already excludes these; the dimension exists so that
+          the raw debit and credit sums can be split the same way.
+
+    measures:
+      # Result measures. Revenue-side roles are read credit minus debit and
+      # cost-side roles debit minus credit, so every one of them is a positive
+      # number in the ordinary case, and profit is revenue less costs. The
+      # ledger holds recognised revenue: a sales document whose revenue has
+      # not been posted yet is in Sales.net_revenue and not here, and a
+      # revenue adjustment made on a journal voucher is here and not there.
+      - name: revenue
+        sql: "credit_amount - debit_amount"
+        type: sum
+        filters:
+          - sql: "{CUBE}.account_role = 'revenue' and not {CUBE}.is_closing"
+        description: Credits to revenue accounts, before deductions, outside the period close.
+        drill_members: [journal_id, doc_type, doc_ref, posting_date, account_code, branch_id]
+
+      - name: revenue_deduction
+        sql: "debit_amount - credit_amount"
+        type: sum
+        filters:
+          - sql: "{CUBE}.account_role = 'revenue_deduction' and not {CUBE}.is_closing"
+        description: Discounts, returns and allowances, as a positive amount.
+
+      # Derived measures coalesce every part: a period in which no line
+      # carries a role sums to null, and null through a subtraction is a
+      # profit of nothing rather than a profit unaffected by it.
+      - name: net_revenue
+        sql: "coalesce({revenue}, 0) - coalesce({revenue_deduction}, 0)"
+        type: number
+
+      - name: cogs
+        sql: "debit_amount - credit_amount"
+        type: sum
+        filters:
+          - sql: "{CUBE}.account_role = 'cogs' and not {CUBE}.is_closing"
+
+      - name: gross_profit
+        sql: "{net_revenue} - coalesce({cogs}, 0)"
+        type: number
+
+      - name: selling_expense
+        sql: "debit_amount - credit_amount"
+        type: sum
+        filters:
+          - sql: "{CUBE}.account_role = 'selling_expense' and not {CUBE}.is_closing"
+
+      - name: admin_expense
+        sql: "debit_amount - credit_amount"
+        type: sum
+        filters:
+          - sql: "{CUBE}.account_role = 'admin_expense' and not {CUBE}.is_closing"
+
+      - name: operating_profit
+        sql: "{gross_profit} - coalesce({selling_expense}, 0) - coalesce({admin_expense}, 0)"
+        type: number
+
+      - name: financial_income
+        sql: "credit_amount - debit_amount"
+        type: sum
+        filters:
+          - sql: "{CUBE}.account_role = 'financial_income' and not {CUBE}.is_closing"
+
+      - name: financial_expense
+        sql: "debit_amount - credit_amount"
+        type: sum
+        filters:
+          - sql: "{CUBE}.account_role = 'financial_expense' and not {CUBE}.is_closing"
+
+      - name: other_income
+        sql: "credit_amount - debit_amount"
+        type: sum
+        filters:
+          - sql: "{CUBE}.account_role = 'other_income' and not {CUBE}.is_closing"
+
+      - name: other_expense
+        sql: "debit_amount - credit_amount"
+        type: sum
+        filters:
+          - sql: "{CUBE}.account_role = 'other_expense' and not {CUBE}.is_closing"
+
+      - name: profit_before_tax
+        sql: "{operating_profit} + coalesce({financial_income}, 0) - coalesce({financial_expense}, 0) + coalesce({other_income}, 0) - coalesce({other_expense}, 0)"
+        type: number
+
+      - name: income_tax
+        sql: "debit_amount - credit_amount"
+        type: sum
+        filters:
+          - sql: "{CUBE}.account_role = 'income_tax' and not {CUBE}.is_closing"
+
+      - name: net_profit
+        sql: "{profit_before_tax} - coalesce({income_tax}, 0)"
+        type: number
+
+      - name: gross_margin_pct
+        sql: "case when {net_revenue} = 0 then null else {gross_profit} / {net_revenue} end"
+        type: number
+
+      # The ledger as it is, for anyone tracing a figure back to the books.
+      # These include the period-close journals; slice by is_closing to
+      # separate them.
+      - name: debit
+        sql: debit_amount
+        type: sum
+
+      - name: credit
+        sql: credit_amount
+        type: sum
+
+      - name: line_count
+        sql: gl_line_id
+        type: count
+        drill_members: [journal_id, doc_type, doc_ref, posting_date, account_code, branch_id]

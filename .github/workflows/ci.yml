@@ -1,0 +1,184 @@
+# The gates the design names for CI, each as the command it already is on a
+# developer's machine. Nothing here knows a deployment: the settings file a
+# check needs is the committed example, and the databases are throwaway.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Matches dbt/Dockerfile. A transform layer that changes version between the
+  # gate and the job changes numbers between the gate and the job.
+  DBT_CORE: 1.12.4
+  DBT_POSTGRES: 1.11.0
+
+jobs:
+  # The collector, the api and their own checks. The storage tests need a
+  # server and skip without one, so one is provided; a skipped test is not
+  # a passed test.
+  go:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: xdos
+          POSTGRES_PASSWORD: xdos
+          POSTGRES_DB: xdos_test
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U xdos" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go build ./...
+      - run: go vet ./...
+      - run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - run: go test ./...
+        env:
+          XDOS_TEST_DATABASE_URL: postgres://xdos:xdos@localhost:5432/xdos_test
+
+  # The query rules of the semantic layer.
+  cube:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node --test cube/*.test.js
+
+  # The operator's console. It ships as its own bundle but is built from
+  # this repository, so it is type-checked and linted here rather than in a
+  # release step: the page is a projection of what the binary understands,
+  # and the two are changed in one commit.
+  console:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: console/package-lock.json
+      - run: npm ci
+        working-directory: console
+      - run: npm run lint
+        working-directory: console
+      - run: npm run build
+        working-directory: console
+
+  # The four gates of §9.1 that read files: the source configuration, the
+  # generated staging models against the committed ones, the acceptance of
+  # the configurations this repository keeps for its own checks, and the
+  # settings a deployment is installed with — against the committed example,
+  # the template every new deployment starts from.
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go build -o xdos ./cmd/xdos
+      # Configurations written in full, of both kinds, kept beside the
+      # package that parses them. No deployment's own configuration is in
+      # this repository to check: a source belongs to the deployment that
+      # collects from it, and checking one is that deployment's own console,
+      # not this.
+      - run: ./xdos source validate --config internal/source/decl/testdata/acme/source.yml
+      - run: ./xdos source validate --config internal/source/decl/testdata/warehouse/source.yml
+      - run: ./xdos source conform --source fixture
+      # The settings a deployment is installed with, as the repository ships
+      # them: one file at the root, which every new deployment starts from and
+      # which must itself pass.
+      - run: cp .env.example .env && ./xdos rls verify --tenant example
+
+  # The whole of core, built from both fixtures — the staging contract written
+  # as inline rows, which is the only source this repository has. A deployment
+  # builds its own; whether it can is a question its console answers, not one
+  # a checkout can.
+  dbt:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: xdos
+          POSTGRES_PASSWORD: xdos
+          POSTGRES_DB: postgres
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U xdos" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DBT_PROFILES_DIR: ${{ github.workspace }}/dbt
+      PGPASSWORD: xdos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      # A real source's build begins with the step that writes its models,
+      # its rules and its variables. The binary that does it is built here
+      # for the same reason the image ships it: the two halves of a build
+      # have to be the same version.
+      - run: go build -o xdos ./cmd/xdos
+      - run: pip install --quiet "dbt-core==$DBT_CORE" "dbt-postgres==$DBT_POSTGRES"
+      - name: create the databases
+        run: |
+          for db in xdos_fixture xdos_fixture_ledger; do
+            psql -h localhost -U xdos -d postgres -c "create database $db"
+            # The collector's own schema, which every deployment has in the
+            # same database: core grants its tables to the reading roles, and
+            # this is what creates them. Roles are of the cluster rather than
+            # of a database, so a fixture that skipped this used to find them
+            # already made by a real source's database — and stopped finding
+            # them the day this repository stopped having one.
+            psql -h localhost -U xdos -d $db -v ON_ERROR_STOP=1 -f internal/db/schema.sql
+          done
+
+      - name: core from the fixture
+        working-directory: dbt
+        run: dbt build --no-use-colors
+        env:
+          SOURCE: fixture
+          XDOS_DATABASE_URL: postgres://xdos:xdos@localhost:5432/xdos_fixture
+      - name: core from the ledger fixture
+        working-directory: dbt
+        run: dbt build --no-use-colors
+        env:
+          SOURCE: fixture_ledger
+          XDOS_DATABASE_URL: postgres://xdos:xdos@localhost:5432/xdos_fixture_ledger
+      # The step every deployment's build begins with, run here on a
+      # configuration written in full: it generates the models a declared
+      # mapping produces and writes the variables dbt is given. What it does
+      # with a deployment's own configuration is that deployment's to check,
+      # in its console.
+      - name: the preparation step
+        run: |
+          ./xdos dbt prepare --out generated --config internal/source/decl/testdata/acme/source.yml
+          test -f generated/vars.json
+          # A declared mapping becomes a model, read against the recorded
+          # response beside the configuration; a rule the folder ships is
+          # written out as the csv dbt seeds.
+          test -f generated/staging/stg_customer.sql
+          test -f generated/staging/stg_gl_entry.sql
+          test -f generated/seeds/cfg_account_map.csv
+
+  # The image the release ships. Built, not pushed: a build that breaks is
+  # found here rather than at the first deploy.
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t xdos:ci .
+      - run: docker build -t xdos-dbt:ci -f dbt/Dockerfile .

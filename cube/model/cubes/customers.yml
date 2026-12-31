@@ -1,0 +1,80 @@
+cubes:
+  - name: Customers
+    sql_table: core.dim_customer
+    description: >
+      The partner catalogue. Every code is served as the source spells it, with
+      the label the business gave it beside it; a code without a label shows
+      as the code. The segment separates export, domestic and sales inside
+      the group, which is the split a revenue figure is misleading without.
+
+    dimensions:
+      - name: customer_id
+        sql: customer_id
+        type: string
+        primary_key: true
+        public: true
+
+      - name: customer_name
+        sql: customer_name
+        type: string
+
+      - name: tax_code
+        sql: tax_code
+        type: string
+
+      - name: channel_code
+        sql: channel_code
+        type: string
+
+      - name: customer_group_code
+        sql: customer_group_code
+        type: string
+
+      - name: customer_type_code
+        sql: customer_type_code
+        type: string
+
+      - name: region_code
+        sql: region_code
+        type: string
+
+      - name: segment
+        sql: segment
+        type: string
+        description: >
+          export, domestic, internal or other, from the customer's group code.
+          Sales to companies in the same group are not sales to the market; a
+          total that does not separate them overstates the business by them.
+
+      - name: segment_label
+        sql: segment_label
+        type: string
+
+      - name: channel_label
+        sql: channel_label
+        type: string
+
+      - name: customer_type_label
+        sql: customer_type_label
+        type: string
+
+      - name: region_label
+        sql: region_label
+        type: string
+
+      - name: suspended_code
+        sql: suspended_code
+        type: string
+
+      - name: payment_terms_days
+        sql: payment_terms_days
+        type: number
+        description: Days from document date to due date, as the source records them; null when it records none.
+
+      - name: suspended_label
+        sql: suspended_label
+        type: string
+
+    measures:
+      - name: count
+        type: count

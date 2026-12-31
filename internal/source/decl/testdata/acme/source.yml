@@ -1,0 +1,120 @@
+# A source described in full, as a deployment over HTTP describes one. It is
+# the shape the checks are written against: every walk, both pagination kinds
+# the tests need, a declared mapping and a hand-written one, an entity that
+# produces a staging entity of another name, and a document collected as two
+# parts.
+#
+# Nothing here names a real system. A test that read a deployment's own file
+# would break the day that deployment moved its file, which is exactly how
+# these tests broke once.
+name: acme
+kind: rest
+base_url: ${ACME_BASE_URL}
+
+auth:
+  kind: header
+  header: X-API-KEY
+  value: ${ACME_API_KEY}
+
+rate_limit: 5/s
+timeout: 60s
+
+derives: [receivables, payables]
+
+entities:
+  # Documents the system serves by date, with their lines in the same payload.
+  invoice.hd:
+    path: /api/invoices
+    records_path: data
+    id_field: [doc_no, doc_series]
+    query:
+      type: INV
+    pagination:
+      kind: page
+      page_param: pageIndex
+      size_param: pageSize
+      first_page: 1
+      size: 200
+      total_pages_path: totalPages
+    window:
+      start_param: fromDate
+      end_param: toDate
+      format: dd-MM-yyyy
+      chunk: 1month
+      not_before: 2026-01-01
+
+  invoice.ln:
+    path: /api/invoice-lines
+    records_path: data
+    id_field: [doc_no, line_no]
+    pagination:
+      kind: page
+      page_param: pageIndex
+      size_param: pageSize
+      first_page: 1
+      size: 200
+    window:
+      start_param: fromDate
+      end_param: toDate
+      format: dd-MM-yyyy
+      chunk: 1month
+      not_before: 2026-01-01
+
+  # A catalogue: no time filter of any kind, and a mapping declared in full,
+  # so the generator writes its staging model.
+  customer:
+    path: /api/customers
+    records_path: data
+    id_field: code
+    pagination:
+      kind: none
+    full: true
+    fields:
+      customer_id:
+        from: $id
+        type: text
+      customer_name:
+        from: name
+        type: text
+        apply: [trim, nullif_empty]
+      customer_group_code:
+        from: group
+        type: text
+      is_active:
+        type: boolean
+        default: "true"
+
+  # A journal walked by date window, producing a staging entity named
+  # differently from the entity it is collected as.
+  ledger:
+    path: /api/journal
+    records_path: rows
+    id_field: [voucher, line, slot]
+    staging: gl_entry
+    fields:
+      journal_id:
+        from: $id
+        type: text
+      entry_date:
+        from: date
+        type: date
+        apply: ["date:DD/MM/YYYY"]
+      account_code:
+        from: account
+        type: text
+      debit_amount:
+        from: debit
+        type: numeric
+      credit_amount:
+        from: credit
+        type: numeric
+    pagination:
+      kind: cursor
+      next_path: next
+      param: cursor
+    window:
+      start_param: fromDate
+      end_param: toDate
+      format: dd-MM-yyyy
+      chunk: 1month
+      not_before: 2026-01-01

@@ -1,0 +1,7 @@
+bucket,days_from,days_to,label
+not_due,,-1,Chưa đến hạn
+d0_30,0,30,0–30 ngày
+d31_60,31,60,31–60 ngày
+d61_90,61,90,61–90 ngày
+d91_180,91,180,91–180 ngày
+d180_plus,181,,Trên 180 ngày

@@ -1,0 +1,13 @@
+field,code,label
+channel_code,B,Bán buôn
+channel_code,L,Bán lẻ
+channel_code,K,Khác
+customer_type_code,2,Khách hàng
+customer_type_code,1,Nhà cung cấp
+customer_type_code,0,Khác
+region_code,MB,Miền Bắc
+region_code,MN,Miền Nam
+suspended_code,1,Đang hoạt động
+suspended_code,0,Ngưng hoạt động
+branch_id,B1,Chi nhánh 1
+branch_id,B2,Chi nhánh 2

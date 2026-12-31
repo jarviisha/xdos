@@ -1,0 +1,64 @@
+# Secrets — per-deployment env files never enter the repo
+.env
+.env.*
+!.env.example
+# Host-local compose adjustments, such as which port the edge is published on
+docker-compose.override.yml
+# The frontend tarball is unpacked here by a deploy, never committed
+web/
+# Tarballs of earlier frontend builds kept on the host for rollback
+web-releases/
+# The console bundle, built from console/ by a release
+console/dist/
+# What a browser run of the console tests leaves behind: the session it
+# signed in with, the traces and the report
+console/e2e/.auth/
+console/test-results/
+console/playwright-report/
+
+# What a deployment keeps of its own: the staging sql and macros for payloads
+# no declaration can describe. A folder the deployment owns — its contents are
+# its business, not the project's, and on a public repository they would be a
+# customer's chart of accounts in a git history. The folder itself is kept, so
+# that the container runtime does not create it as root the first time a
+# transform run mounts it, which leaves a deployment unable to write its own
+# models without a shell and a sudo.
+/data/*
+!/data/.gitkeep
+
+# Written by a build and thrown away with it: the models, rules and variables
+# the preparation step renders from the configuration in force.
+/generated/
+
+# Go — `go build ./cmd/xdos` drops the binary at the repo root
+/xdos
+/bin/
+*.exe
+*.test
+*.out
+
+# dbt
+dbt/target/
+dbt/dbt_packages/
+dbt/logs/
+.user.yml
+
+# Python virtualenv for dbt
+.venv/
+__pycache__/
+*.py[cod]
+
+# Cube
+node_modules/
+cube/.cubestore/
+
+# Local tooling
+.claude/settings.local.json
+*.log
+.DS_Store
+
+# Vendor API guides, which tend to carry keys in plain text
+*.pdf
+
+# Local credentials — never enter the repo
+.private*

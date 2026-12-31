@@ -1,0 +1,7 @@
+{
+  "data": [
+    {"code": "C-001", "name": "  First customer  ", "group": "RETAIL"},
+    {"code": "C-002", "name": "Second customer", "group": "WHOLESALE"}
+  ],
+  "totalPages": 1
+}

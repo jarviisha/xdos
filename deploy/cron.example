@@ -1,0 +1,34 @@
+# The host's schedule for a deployment, as `crontab -e` for the account that
+# owns the checkout and can reach the container runtime. Collection is a
+# scheduled run rather than a service on purpose: a cron job that fails leaves
+# an exit code somebody can alarm on, while a ticker inside a process dies
+# quietly.
+#
+# The tenant comes from the .env beside the compose file, so switching a host
+# from one deployment to another changes nothing here.
+
+# What an operator asked for on the console. The api never starts a collection
+# itself — it leaves a row in raw.run_request and this picks it up — so the web
+# service needs no way to reach the container runtime, which is a way in for
+# whatever reaches the web service.
+#
+# Every minute, because the wait after pressing the button is this. An empty
+# queue exits in about a second and prints nothing. flock keeps a long run from
+# having a second one started on top of it.
+* * * * * /usr/bin/flock -n /tmp/xdos-claim.lock -c 'cd /srv/xdos && /usr/bin/docker compose --progress quiet run --rm etl etl --claim' >> /srv/xdos/logs/claim.log 2>&1
+
+# What an operator asked to have rebuilt. A rule or a configuration saved in
+# the console changes no figure until a build reads it, and this is the wait
+# between pressing the button and the dashboard saying something new.
+#
+# --if-requested exits without a word when nothing has been asked for, which
+# is almost every minute; only a request makes this a build. Its own lock,
+# because a collection and a build may run at the same time — the build reads
+# only the scans complete when it began, and none of what the collection is
+# writing — but two builds may not.
+* * * * * /usr/bin/flock -n /tmp/xdos-build.lock -c 'cd /srv/xdos && /usr/bin/docker compose --progress quiet run --rm dbt --if-requested build' >> /srv/xdos/logs/build.log 2>&1
+
+# The unattended run, in the order §4.8 fixes: collect, build, then verify the
+# row filtering against the tables that were just built — never before them.
+# The hour is a deployment's own decision; this is the shape, not the choice.
+# 0 2 * * * cd /srv/xdos && docker compose run --rm etl && docker compose run --rm dbt && ./xdos rls verify --tenant "$SOURCE" >> /srv/xdos/logs/nightly.log 2>&1

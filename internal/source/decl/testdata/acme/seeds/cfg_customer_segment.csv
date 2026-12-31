@@ -1,0 +1,5 @@
+group_prefix,segment,label,note
+INTRA,internal,Nội bộ tập đoàn,"companies of the same group"
+10.9,export,Xuất khẩu,"a longer prefix than the domestic one, and it wins"
+10,domestic,Nội địa,"every other 10.* group"
+90,other,Khác,"partners that are not customers"

@@ -1,0 +1,141 @@
+cubes:
+  - name: Payables
+    sql_table: core.fact_ap_document
+    description: >
+      One payable document — an invoice or a credit memo — with what is
+      still open on it and how far past due it is, as of the last build. A
+      credit memo carries a negative amount, so a supplier's open balance is a
+      plain sum. The history at each month end is PayablesAging.
+
+    joins:
+      - name: Suppliers
+        sql: "{CUBE}.supplier_id = {Suppliers}.supplier_id"
+        relationship: many_to_one
+
+    dimensions:
+      - name: ap_document_id
+        sql: ap_document_id
+        type: string
+        primary_key: true
+        public: true
+
+      - name: branch_id
+        sql: branch_id
+        type: string
+        description: The scope dimension. Query rewriting filters on it.
+
+      - name: doc_type
+        sql: doc_type
+        type: string
+        description: >
+          invoice or credit_memo where the source keeps a payable book. Where
+          the documents are derived from the ledger it is the ledger's own
+          document code, plus opening — the balance carried in on the first
+          day of history, due that day — and unapplied_credit: what the
+          supplier paid beyond every document, a zero total with a negative
+          open amount and no due date, so it has no aging bucket.
+
+      - name: doc_no
+        sql: doc_no
+        type: string
+
+      - name: doc_date
+        sql: doc_date
+        type: time
+
+      - name: due_date
+        sql: due_date
+        type: time
+
+      - name: supplier_id
+        sql: supplier_id
+        type: string
+
+      - name: currency
+        sql: currency
+        type: string
+
+      - name: is_open
+        sql: is_open
+        type: boolean
+        description: Whether anything is still unpaid on the document.
+
+      - name: days_past_due
+        sql: days_past_due
+        type: number
+        description: Days since the due date as of the build; negative before it.
+
+      - name: aging_bucket
+        sql: aging_bucket
+        type: string
+        description: >
+          The business's own bucket for the open documents, from the aging
+          seed; null once the document is settled, so a breakdown by bucket
+          is a breakdown of open money.
+
+      - name: aging_label
+        sql: aging_label
+        type: string
+
+      - name: status_raw
+        sql: status_raw
+        type: string
+        description: The source's own status code.
+
+      - name: last_settled_at
+        sql: last_settled_at
+        type: time
+
+    measures:
+      - name: billed_amount
+        sql: total_amount
+        type: sum
+        description: The documents' face value, credit memos negative.
+
+      - name: paid_amount
+        sql: paid_amount
+        type: sum
+
+      - name: open_amount
+        sql: open_amount
+        type: sum
+        description: What is still owed to suppliers, as of the build.
+        drill_members: [doc_no, doc_type, doc_date, due_date, supplier_id, aging_bucket, branch_id]
+
+      - name: overdue_amount
+        sql: open_amount
+        type: sum
+        filters:
+          - sql: "{CUBE}.days_past_due > 0"
+        description: >
+          Open money whose due date has passed. Defined on the due date, not
+          on the buckets, so it holds whatever the seed calls its buckets;
+          the seed may count the due day itself as overdue, in which case the
+          bucketed view and this one differ by that day's documents.
+        drill_members: [doc_no, doc_type, due_date, supplier_id, days_past_due, branch_id]
+
+      - name: gross_open_amount
+        sql: open_amount
+        type: sum
+        filters:
+          - sql: "{CUBE}.open_amount > 0"
+        description: >
+          Open money on the documents that are owed, before the credit
+          balances that net against it in open_amount. The base a share of
+          overdue is taken over: against the net, a large credit balance
+          makes the share exceed one.
+
+      - name: overdue_pct
+        sql: "case when {gross_open_amount} = 0 then null else {overdue_amount} / {gross_open_amount} end"
+        type: number
+        description: Overdue as a share of gross open.
+
+      - name: document_count
+        sql: ap_document_id
+        type: count
+
+      - name: open_document_count
+        sql: ap_document_id
+        type: count
+        filters:
+          - sql: "{CUBE}.is_open"

@@ -1,0 +1,10 @@
+-- Fixture rows for the invoice_line entity. L1 ships order line OL1 in full,
+-- L3 half of OL2, and the order lines' qty_delivered say the same.
+{{ config(materialized='table') }}
+
+select *, now() as fetched_at from (values
+  ('L1','INV1','1','HD','','2026-07-10'::date,'C1','B1','I1','W1','Mặt hàng A','Khách 1','', 'C','VND',1::numeric,1::numeric,10::numeric,'m2',10::numeric,'m2',1::numeric, '6321','1561',600000::numeric,null::numeric, '131','5111',1000000::numeric,null::numeric, null,null,null::numeric, null,null,null::numeric, 1000000::numeric,null::numeric,100000::numeric,null::numeric,80000::numeric,null,null,'OL1'),
+  ('L2','INV1','2','HD','','2026-07-10'::date,'C1','B1','I2','W1','Mặt hàng B','Khách 1','', 'C','VND',1,1,5,'m2',5,'m2',1, '6321','1561',300000,null, '131','5111',500000,null, null,null,null, null,null,null, 500000,null,100000,null,40000,null,null,null),
+  ('L3','INV2','1','HD','','2026-08-05'::date,'C2','B2','I1','W2','Mặt hàng A','Export Co','', 'K','USD',25000,25000,20,'m2',20,'m2',1, '6321','1561',0,null, '131','5111',2500000,100, null,null,null, null,null,null, 2500000,100,125000,5,0,null,null,'OL2'),
+  ('L4','INV3','1','HD','','2026-08-20'::date,'C3','B1','I2','W1','Mặt hàng B','Sister Co','', 'C','VND',1,1,8,'m2',8,'m2',1, '6321','1561',500000,null, '131','5111',800000,null, null,null,null, null,null,null, 800000,null,100000,null,64000,null,null,null)
+) as t(invoice_line_id, invoice_no, line_no, doc_type, invoice_series, doc_date, customer_id, branch_id, item_id, warehouse_id, item_name, customer_name, description, status_raw, currency, fx_rate, fx_rate_accounting, qty, uom, qty_base, uom_base, uom_factor, posting1_debit, posting1_credit, posting1_amount, posting1_amount_fx, posting2_debit, posting2_credit, posting2_amount, posting2_amount_fx, posting3_debit, posting3_credit, posting3_amount, posting4_debit, posting4_credit, posting4_amount, priced_amount, priced_amount_fx, unit_price, unit_price_fx, vat_amount, return_doc_no, return_line_no, order_line_id)

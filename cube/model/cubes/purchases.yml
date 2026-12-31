@@ -1,0 +1,86 @@
+cubes:
+  - name: Purchases
+    sql_table: core.fact_purchase_line
+    description: >
+      One purchase invoice line, the mirror of Sales: what was bought, from
+      whom, into which warehouse, for how much. Only documents whose status
+      the document-status seed counts are here.
+
+    joins:
+      - name: Suppliers
+        sql: "{CUBE}.supplier_id = {Suppliers}.supplier_id"
+        relationship: many_to_one
+      - name: Items
+        sql: "{CUBE}.item_id = {Items}.item_id"
+        relationship: many_to_one
+
+    dimensions:
+      - name: purchase_line_id
+        sql: purchase_line_id
+        type: string
+        primary_key: true
+        public: true
+
+      - name: branch_id
+        sql: branch_id
+        type: string
+        description: The scope dimension. Query rewriting filters on it.
+
+      - name: doc_date
+        sql: doc_date
+        type: time
+
+      - name: invoice_id
+        sql: invoice_id
+        type: string
+
+      - name: supplier_id
+        sql: supplier_id
+        type: string
+
+      - name: warehouse_id
+        sql: warehouse_id
+        type: string
+
+      - name: item_id
+        sql: item_id
+        type: string
+
+      - name: uom
+        sql: uom
+        type: string
+
+      - name: currency
+        sql: currency
+        type: string
+
+      - name: status_raw
+        sql: status_raw
+        type: string
+        description: The source's own status code.
+
+    measures:
+      - name: net_amount
+        sql: net_amount
+        type: sum
+        description: Purchases before VAT, in local currency.
+        drill_members: [invoice_id, doc_date, supplier_id, item_id, warehouse_id, branch_id]
+
+      - name: vat_amount
+        sql: vat_amount
+        type: sum
+
+      - name: qty
+        sql: qty
+        type: sum
+        description: Units bought. Meaningful within one item or one unit of measure.
+
+      - name: line_count
+        sql: purchase_line_id
+        type: count
+
+      # A distinct count cannot be rolled up and scans the table; fine in a
+      # drill-down, not on a view that loads on sign-in.
+      - name: invoice_count
+        sql: invoice_id
+        type: count_distinct

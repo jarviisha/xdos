@@ -1,0 +1,56 @@
+# One origin. The browser app, the api and the query api are all served from
+# the same host, which is why the session cookie can be SameSite=Lax and why
+# nothing here needs CORS.
+{$XDOS_DOMAIN} {
+	encode gzip
+
+	# Authentication and freshness. The api service holds the session key and
+	# is the only thing that signs a query token.
+	handle /api/* {
+		reverse_proxy xdos:8080
+	}
+
+	# The query api. Cube verifies the token it is given; this proxy is not an
+	# authorisation point and must not be mistaken for one.
+	handle /cubejs-api/* {
+		reverse_proxy cube:4000
+	}
+
+	# The operator's console. Its own bundle on its own path, for the people
+	# who run a deployment rather than the people who read it: it has to load
+	# when the app's build is being replaced, which is one of the moments
+	# somebody wants it. handle_path strips the prefix, so the bundle is built
+	# with a matching base and its assets resolve under it.
+	handle_path /console/* {
+		root * /srv/console/dist
+		try_files {path} /index.html
+		file_server
+	}
+	redir /console /console/
+
+	# The single-page app. Anything that is not a file on disk falls back to
+	# the entry point, because the app owns its own routes.
+	handle {
+		root * /srv/web
+		try_files {path} /index.html
+		file_server
+	}
+
+	# A build's assets outlive the deploy that replaced them, so a page loaded
+	# a moment before a release can still fetch what it was built against.
+	header /assets/* Cache-Control "public, max-age=31536000, immutable"
+	header /index.html Cache-Control "no-cache"
+
+	# The console's bundle needs the same two rules on its own path, and had
+	# neither: its page went out with an ETag and no Cache-Control, which a
+	# browser is free to reuse without asking. A release then reaches the
+	# people who run the deployment whenever their browser next decides to
+	# look — which is the one page that must be current the moment it is
+	# opened, because it is opened to find out what is going on.
+	@consolePage {
+		path /console/*
+		not path /console/assets/*
+	}
+	header @consolePage Cache-Control "no-cache"
+	header /console/assets/* Cache-Control "public, max-age=31536000, immutable"
+}
