@@ -11,7 +11,8 @@ import { Heading, Text } from '@astryxdesign/core/Text'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { dryRun, fetchStoredRecords, type DeclaredEntity, type Edit, type FieldRef, type PayloadKey, type Vocabulary } from '../../../api/console'
 import { S } from '../../../lib/strings'
-import { stagingOf } from './vocabulary'
+import { useReportUnapplied, useUnapplied } from './unapplied'
+import { field, stagingOf } from './vocabulary'
 
 type Row = {
   column: string
@@ -35,12 +36,15 @@ export function FieldsForm({
   vocabulary,
   onSubmit,
   onCancel,
+  onUnapplied,
 }: {
   entity: DeclaredEntity
   body: string
   vocabulary: Vocabulary
   onSubmit: (edit: Edit) => Promise<void>
   onCancel: () => void
+  // Says whether closing this form would lose something typed into it.
+  onUnapplied: (unapplied: boolean) => void
 }) {
   const T = S.forms.fields
   const target = stagingOf(entity.name, entity.staging)
@@ -71,6 +75,8 @@ export function FieldsForm({
   const [reading, setReading] = useState<'stored' | 'live' | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useReportUnapplied(useUnapplied(rows), onUnapplied)
 
   const update = (i: number, patch: Partial<Row>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)))
 
@@ -156,14 +162,14 @@ export function FieldsForm({
                     </Text>
                   </VStack>
                 </StackItem>
-                <TextInput label={T.from} value={r.from} onChange={(v) => update(i, { from: v })} width={240} />
+                <TextInput label={T.from} value={r.from} onChange={(v) => update(i, { from: v })} width={field(240)} />
                 {keys && keys.length > 0 && (
-                  <Selector label={T.pick} value={pathOptions.some((o) => o.value === r.from) ? r.from : ''} onChange={(v) => update(i, { from: v })} options={pathOptions} width={260} hasSearch />
+                  <Selector label={T.pick} value={pathOptions.some((o) => o.value === r.from) ? r.from : ''} onChange={(v) => update(i, { from: v })} options={pathOptions} width={field(260)} hasSearch />
                 )}
-                <Selector label={T.type} value={r.type} onChange={(v) => update(i, { type: v })} options={typeOptions.some((o) => o.value === r.type) ? typeOptions : [...typeOptions, { value: r.type, label: r.type }]} width={140} />
-                <MultiSelector label={T.apply} value={r.words} onChange={(v) => update(i, { words: v })} options={wordOptions} width={200} />
-                {(r.type === 'date' || r.type === 'timestamptz') && <TextInput label={T.dateFormat} description={T.dateFormatHint} value={r.dateFormat} onChange={(v) => update(i, { dateFormat: v })} width={160} />}
-                <TextInput label={T.default} value={r.default} onChange={(v) => update(i, { default: v })} width={180} />
+                <Selector label={T.type} value={r.type} onChange={(v) => update(i, { type: v })} options={typeOptions.some((o) => o.value === r.type) ? typeOptions : [...typeOptions, { value: r.type, label: r.type }]} width={field(140)} />
+                <MultiSelector label={T.apply} value={r.words} onChange={(v) => update(i, { words: v })} options={wordOptions} width={field(200)} />
+                {(r.type === 'date' || r.type === 'timestamptz') && <TextInput label={T.dateFormat} description={T.dateFormatHint} value={r.dateFormat} onChange={(v) => update(i, { dateFormat: v })} width={field(160)} />}
+                <TextInput label={T.default} value={r.default} onChange={(v) => update(i, { default: v })} width={field(180)} />
               </HStack>
               {r.from && sampleOf(r.from) !== undefined && (
                 <Text type="supporting" color="secondary">

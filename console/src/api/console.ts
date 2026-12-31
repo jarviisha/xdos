@@ -680,6 +680,11 @@ export interface ModelFile {
   bytes: number
   modifiedAt: string
   body?: string
+  // The entities this staging model reads, as it names them — 'ledger.%' for
+  // a table built from a family of them. The only statement anywhere of which
+  // collected entity becomes which staging table, because the configuration
+  // does not say and the names need not match.
+  reads?: string[]
 }
 
 export interface ModelListing {

@@ -36,6 +36,30 @@ test('an entity with nothing collected offers the two ways forward', async ({ pa
   await expect(page.getByRole('heading', { name: 'Chạy thử' })).toBeVisible()
 })
 
+// The dry run is the one tab whose answer cannot be fetched for a new choice
+// by itself, because it asks the source system. So the answer on the screen
+// must be the answer about the entity on the screen. One page is read and
+// nothing is written; an unreachable source fails the call and the rule under
+// test is the same either way.
+test('the dry run answer belongs to the entity it was asked for', async ({ page }) => {
+  await page.goto('/console/source?tab=dryRun&entity=account')
+  await page.getByRole('button', { name: 'Gọi thử' }).click()
+  const answered = page.getByText(/Trả về \d+ bản ghi|Nguồn từ chối/)
+  await expect(answered.first()).toBeVisible({ timeout: 60_000 })
+  // What it read is said beside it: the entity, and the configuration.
+  await expect(page.getByText(/account · đọc trên /)).toBeVisible()
+
+  await page.getByLabel('Thực thể').click()
+  await page.getByRole('option', { name: 'customer', exact: true }).click()
+  await expect(page).toHaveURL(/entity=customer/)
+
+  // No answer at all for an entity nothing was asked about — not the
+  // previous entity's columns under this one's name.
+  await expect(answered).toHaveCount(0)
+  await expect(page.getByText('Mọi cột khai báo đều đọc được giá trị')).toHaveCount(0)
+  await expect(page.locator('tr', { hasText: 'account_code' })).toHaveCount(0)
+})
+
 test('the secrets tab says where each value comes from', async ({ page }) => {
   await page.goto('/console/source?tab=secrets')
   await expect(page.getByRole('heading', { name: 'Bí mật' })).toBeVisible()

@@ -33,7 +33,7 @@ type Editing = { kind: Kind; name: string; body: string; note: string; isNew: bo
 // of the same name; the folder mounted read-only is the fallback. This is
 // the one page that hands an administrator the transform layer, and it says
 // what that costs at the top.
-export function ModelsPanel() {
+export function ModelsPanel({ open: asked = '' }: { open?: string }) {
   const [files, setFiles] = useState<ModelFile[] | null>(null)
   const [root, setRoot] = useState('')
   const [open, setOpen] = useState<string | null>(null)
@@ -73,9 +73,12 @@ export function ModelsPanel() {
     }
   }, [])
 
+  // A file named in the url is the one opened: an entity's pane sends
+  // somebody here for the file that builds its staging table, and landing on
+  // the list with the name to go and find is not sending them there.
   useEffect(() => {
-    void load('')
-  }, [load])
+    void load(asked)
+  }, [load, asked])
 
   const nameOf = (file: ModelFile) => file.path.replace(/^(models|macros)\//, '').replace(/\.sql$/, '')
 

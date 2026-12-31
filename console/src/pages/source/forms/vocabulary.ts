@@ -35,6 +35,21 @@ export function refsIn(...texts: (string | undefined)[]): string[] {
   return out
 }
 
+// A field's width inside a form: what it asks for when there is room, and
+// never more than the form it sits in. A width in pixels alone was clipped by
+// the surface on a phone — cut rather than scrolled, so the page's own width
+// check passed while the right-hand end of the box could not be seen.
+export function field(width: number): string {
+  return `min(${width}px, 100%)`
+}
+
+// Whether a staging model's `latest_records` pattern names this entity. The
+// pattern is sql's, so a trailing % is every name that starts with the rest;
+// anything else is the name itself.
+export function readsEntity(pattern: string, entity: string): boolean {
+  return pattern.endsWith('%') ? entity.startsWith(pattern.slice(0, -1)) : pattern === entity
+}
+
 export function splitList(text: string): string[] {
   return text
     .split(',')

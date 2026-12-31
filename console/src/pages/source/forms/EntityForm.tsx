@@ -9,7 +9,8 @@ import { TextArea } from '@astryxdesign/core/TextArea'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import type { DeclaredEntity, Edit, Setting, Vocabulary } from '../../../api/console'
 import { S } from '../../../lib/strings'
-import { splitList, stagingOf } from './vocabulary'
+import { useReportUnapplied, useUnapplied } from './unapplied'
+import { field, splitList, stagingOf } from './vocabulary'
 
 // One entity: where its records are, what identifies one, how the walk
 // asks for them. New or existing; for an existing one the fields block is
@@ -22,6 +23,7 @@ export function EntityForm({
   vocabulary,
   onSubmit,
   onCancel,
+  onUnapplied,
 }: {
   kind: string
   entity?: DeclaredEntity
@@ -30,6 +32,8 @@ export function EntityForm({
   vocabulary: Vocabulary
   onSubmit: (edit: Edit) => Promise<void>
   onCancel: () => void
+  // Says whether closing this form would lose something typed into it.
+  onUnapplied: (unapplied: boolean) => void
 }) {
   const T = S.forms.entity
   const e = entity
@@ -67,6 +71,16 @@ export function EntityForm({
   const [pageSize, setPageSize] = useState(e?.pageSize ? String(e.pageSize) : '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useReportUnapplied(
+    useUnapplied({
+      base, part, staging, path, query, recordsPath, idField, walk,
+      startParam, endParam, format, chunk, notBefore,
+      pageKind, nextPath, param, pageParam, offsetParam, sizeParam, size, firstPage, totalPath, totalPagesPath,
+      sql, cursorFields, cursorStart, pageSize,
+    }),
+    onUnapplied,
+  )
 
   const submit = async () => {
     setBusy(true)
@@ -129,27 +143,27 @@ export function EntityForm({
         {e?.anchor && <Banner status="warning" title={`${T.anchor} (&${e.anchor})`} description={T.anchorHint} container="card" collapsible={false} />}
 
         <HStack gap={3} wrap="wrap" vAlign="start">
-          <Selector label={T.name} description={T.nameHint} value={base} onChange={setBase} options={vocabulary.sourceEntities.map((n) => ({ value: n, label: n }))} width={220} hasSearch />
-          <TextInput label={T.part} description={T.partHint} value={part} onChange={setPart} width={160} />
-          <Selector label={T.staging} description={T.stagingHint} value={staging} onChange={setStaging} options={contractNames} width={300} hasSearch />
+          <Selector label={T.name} description={T.nameHint} value={base} onChange={setBase} options={vocabulary.sourceEntities.map((n) => ({ value: n, label: n }))} width={field(220)} hasSearch />
+          <TextInput label={T.part} description={T.partHint} value={part} onChange={setPart} width={field(160)} />
+          <Selector label={T.staging} description={T.stagingHint} value={staging} onChange={setStaging} options={contractNames} width={field(300)} hasSearch />
         </HStack>
 
         {kind === 'sql' ? (
           <VStack gap={4}>
             <TextArea label={T.sql} description={T.sqlHint} value={sql} onChange={setSql} rows={8} width="100%" />
             <HStack gap={3} wrap="wrap" vAlign="start">
-              <TextInput label={T.idField} description={T.idFieldHint} value={idField} onChange={setIdField} width={300} />
-              <TextInput label={T.cursorFields} description={T.cursorFieldsHint} value={cursorFields} onChange={setCursorFields} width={300} />
-              <TextInput label={T.cursorStart} description={T.cursorStartHint} value={cursorStart} onChange={setCursorStart} width={300} />
-              <TextInput label={T.pageSize} value={pageSize} onChange={setPageSize} width={160} />
+              <TextInput label={T.idField} description={T.idFieldHint} value={idField} onChange={setIdField} width={field(300)} />
+              <TextInput label={T.cursorFields} description={T.cursorFieldsHint} value={cursorFields} onChange={setCursorFields} width={field(300)} />
+              <TextInput label={T.cursorStart} description={T.cursorStartHint} value={cursorStart} onChange={setCursorStart} width={field(300)} />
+              <TextInput label={T.pageSize} value={pageSize} onChange={setPageSize} width={field(160)} />
             </HStack>
           </VStack>
         ) : (
           <VStack gap={4}>
             <HStack gap={3} wrap="wrap" vAlign="start">
-              <TextInput label={T.path} description={T.pathHint} value={path} onChange={setPath} width={360} />
-              <TextInput label={T.recordsPath} description={T.recordsPathHint} value={recordsPath} onChange={setRecordsPath} width={300} />
-              <TextInput label={T.idField} description={T.idFieldHint} value={idField} onChange={setIdField} width={300} />
+              <TextInput label={T.path} description={T.pathHint} value={path} onChange={setPath} width={field(360)} />
+              <TextInput label={T.recordsPath} description={T.recordsPathHint} value={recordsPath} onChange={setRecordsPath} width={field(300)} />
+              <TextInput label={T.idField} description={T.idFieldHint} value={idField} onChange={setIdField} width={field(300)} />
             </HStack>
 
             <VStack gap={2}>
@@ -159,8 +173,8 @@ export function EntityForm({
               </Text>
               {query.map((q, i) => (
                 <HStack key={i} gap={3} vAlign="end" wrap="wrap">
-                  <TextInput label={S.forms.connection.headerName} value={q.name} onChange={(v) => setQuery(query.map((x, j) => (j === i ? { ...x, name: v } : x)))} width={220} />
-                  <TextInput label={S.forms.connection.headerValue} value={q.value ?? ''} onChange={(v) => setQuery(query.map((x, j) => (j === i ? { ...x, value: v } : x)))} width={260} />
+                  <TextInput label={S.forms.connection.headerName} value={q.name} onChange={(v) => setQuery(query.map((x, j) => (j === i ? { ...x, name: v } : x)))} width={field(220)} />
+                  <TextInput label={S.forms.connection.headerValue} value={q.value ?? ''} onChange={(v) => setQuery(query.map((x, j) => (j === i ? { ...x, value: v } : x)))} width={field(260)} />
                   <Button label={S.forms.connection.remove} variant="ghost" onClick={() => setQuery(query.filter((_, j) => j !== i))} />
                 </HStack>
               ))}
@@ -169,43 +183,43 @@ export function EntityForm({
               </HStack>
             </VStack>
 
-            <Selector label={T.walk} description={T.walkHint} value={walk} onChange={setWalk} options={vocabulary.walks.map((k) => ({ value: k, label: T.walks[k] ?? k }))} width={320} />
+            <Selector label={T.walk} description={T.walkHint} value={walk} onChange={setWalk} options={vocabulary.walks.map((k) => ({ value: k, label: T.walks[k] ?? k }))} width={field(320)} />
             {walk === 'window' && (
               <HStack gap={3} wrap="wrap" vAlign="start">
-                <TextInput label={T.startParam} value={startParam} onChange={setStartParam} width={200} />
-                <TextInput label={T.endParam} value={endParam} onChange={setEndParam} width={200} />
-                <Selector label={T.format} value={format} onChange={setFormat} options={vocabulary.windowFormats.map((f) => ({ value: f, label: f }))} width={180} />
-                <TextInput label={T.chunk} description={T.chunkHint} value={chunk} onChange={setChunk} width={160} />
-                <TextInput label={T.notBefore} description={T.notBeforeHint} value={notBefore} onChange={setNotBefore} width={200} />
+                <TextInput label={T.startParam} value={startParam} onChange={setStartParam} width={field(200)} />
+                <TextInput label={T.endParam} value={endParam} onChange={setEndParam} width={field(200)} />
+                <Selector label={T.format} value={format} onChange={setFormat} options={vocabulary.windowFormats.map((f) => ({ value: f, label: f }))} width={field(180)} />
+                <TextInput label={T.chunk} description={T.chunkHint} value={chunk} onChange={setChunk} width={field(160)} />
+                <TextInput label={T.notBefore} description={T.notBeforeHint} value={notBefore} onChange={setNotBefore} width={field(200)} />
               </HStack>
             )}
 
-            <Selector label={T.pagination} value={pageKind} onChange={setPageKind} options={vocabulary.paginationKinds.map((k) => ({ value: k, label: T.paginationKinds[k] ?? k }))} width={320} />
+            <Selector label={T.pagination} value={pageKind} onChange={setPageKind} options={vocabulary.paginationKinds.map((k) => ({ value: k, label: T.paginationKinds[k] ?? k }))} width={field(320)} />
             {pageKind === 'cursor' && (
               <HStack gap={3} wrap="wrap" vAlign="start">
-                <TextInput label={T.nextPath} value={nextPath} onChange={setNextPath} width={260} />
-                <TextInput label={T.param} value={param} onChange={setParam} width={220} />
+                <TextInput label={T.nextPath} value={nextPath} onChange={setNextPath} width={field(260)} />
+                <TextInput label={T.param} value={param} onChange={setParam} width={field(220)} />
               </HStack>
             )}
             {pageKind === 'page' && (
               <HStack gap={3} wrap="wrap" vAlign="start">
-                <TextInput label={T.pageParam} value={pageParam} onChange={setPageParam} width={200} />
-                <TextInput label={T.sizeParam} value={sizeParam} onChange={setSizeParam} width={200} />
-                <TextInput label={T.size} value={size} onChange={setSize} width={120} />
-                <TextInput label={T.firstPage} description={T.firstPageHint} value={firstPage} onChange={setFirstPage} width={140} />
+                <TextInput label={T.pageParam} value={pageParam} onChange={setPageParam} width={field(200)} />
+                <TextInput label={T.sizeParam} value={sizeParam} onChange={setSizeParam} width={field(200)} />
+                <TextInput label={T.size} value={size} onChange={setSize} width={field(120)} />
+                <TextInput label={T.firstPage} description={T.firstPageHint} value={firstPage} onChange={setFirstPage} width={field(140)} />
               </HStack>
             )}
             {pageKind === 'offset' && (
               <HStack gap={3} wrap="wrap" vAlign="start">
-                <TextInput label={T.offsetParam} value={offsetParam} onChange={setOffsetParam} width={200} />
-                <TextInput label={T.sizeParam} value={sizeParam} onChange={setSizeParam} width={200} />
-                <TextInput label={T.size} value={size} onChange={setSize} width={120} />
+                <TextInput label={T.offsetParam} value={offsetParam} onChange={setOffsetParam} width={field(200)} />
+                <TextInput label={T.sizeParam} value={sizeParam} onChange={setSizeParam} width={field(200)} />
+                <TextInput label={T.size} value={size} onChange={setSize} width={field(120)} />
               </HStack>
             )}
             {pageKind !== 'none' && (
               <HStack gap={3} wrap="wrap" vAlign="start">
-                <TextInput label={T.totalPath} description={T.totalHint} value={totalPath} onChange={setTotalPath} width={260} />
-                <TextInput label={T.totalPagesPath} value={totalPagesPath} onChange={setTotalPagesPath} width={260} />
+                <TextInput label={T.totalPath} description={T.totalHint} value={totalPath} onChange={setTotalPath} width={field(260)} />
+                <TextInput label={T.totalPagesPath} value={totalPagesPath} onChange={setTotalPagesPath} width={field(260)} />
               </HStack>
             )}
           </VStack>

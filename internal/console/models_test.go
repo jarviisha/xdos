@@ -83,3 +83,42 @@ func TestAModelNameIsWhatDbtReads(t *testing.T) {
 		t.Fatalf("a macro with a plain name was refused: %v", err)
 	}
 }
+
+func TestReadsNamesEveryEntityAStagingModelAsksFor(t *testing.T) {
+	// The ledger: eleven collected entities, one table, and the pattern in
+	// the macro is the only statement anywhere that this is so.
+	body := `
+with rows as ({{ latest_records('ledger.%') }}),
+other as ({{ latest_records( 'receipt' ) }}),
+again as ({{ latest_records('ledger.%') }})
+select 1
+`
+	got := Reads(body)
+	want := []string{"ledger.%", "receipt"}
+	if len(got) != len(want) {
+		t.Fatalf("read %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("read %v, want %v", got, want)
+		}
+	}
+	if len(Reads("select 1 from raw.records")) != 0 {
+		t.Fatal("sql that names no entity should read as naming none, not as unknown")
+	}
+
+	// A model that writes the query itself rather than calling the macro says
+	// the same thing in its own predicate, and is read the same way.
+	own := `
+with scan as (select max(started_at) from raw.sync_log where entity = 'invoice' and status = 'ok'),
+latest as (select id from raw.records r where r.source = '{{ var("source") }}' and r.entity = 'invoice')
+select 1
+`
+	if got := Reads(own); len(got) != 1 || got[0] != "invoice" {
+		t.Fatalf("a model that writes its own predicate reads %v, want [invoice]", got)
+	}
+	// The macro's own text names a variable, not an entity.
+	if got := Reads("where entity like '{{ entity_pattern }}'"); len(got) != 0 {
+		t.Fatalf("a pattern that is a variable names no entity, read %v", got)
+	}
+}

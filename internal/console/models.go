@@ -173,3 +173,41 @@ func checkModelName(kind, name string) error {
 
 // FileName is the file a saved model is written out as.
 func (model Model) FileName() string { return model.Name + ".sql" }
+
+// readsEntities is every entity a staging model names as what it reads. A
+// model of this layer reads raw records through one macro, and the pattern it
+// passes is the only place the link between a collected entity and the
+// staging table built from it is written down: nothing in the configuration
+// says that eleven ledger entities become one ledger table, because the
+// entity does not know and the table is not its own.
+//
+// A pattern may end in the sql wildcard, as 'ledger.%' does. It is returned
+// as written; matching a name against it belongs to whoever has the names.
+// Two ways a model says it: the macro every model of this layer reaches for,
+// and the predicate a model writes itself when it cannot use the macro — the
+// invoice lines do, because selecting the key first and fetching the payload
+// by it afterwards is minutes against seconds on a table of that size.
+var readsEntity = regexp.MustCompile(`(?i)latest_records\(\s*'([^']+)'|\bentity\s*(?:=|like)\s*'([^']+)'`)
+
+// Reads returns the entity patterns a staging model reads, in the order they
+// appear, without repeats. A model that reads none — a macro, or sql that
+// goes at raw.records itself — returns nothing, and the caller says nothing
+// rather than guessing.
+func Reads(body string) []string {
+	found := []string{}
+	seen := map[string]bool{}
+	for _, m := range readsEntity.FindAllStringSubmatch(body, -1) {
+		name := m[1]
+		if name == "" {
+			name = m[2]
+		}
+		// A model built from the macro carries the pattern as a variable,
+		// which names no entity.
+		if name == "" || strings.Contains(name, "{{") || seen[name] {
+			continue
+		}
+		seen[name] = true
+		found = append(found, name)
+	}
+	return found
+}

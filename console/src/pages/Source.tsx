@@ -60,6 +60,9 @@ export function SourcePage() {
   const asked = params.get('tab')
   const panel: Panel = panels.find((name) => name === asked) ?? 'summary'
   const entity = params.get('entity') ?? ''
+  // The file of the deployment's own sql to open, so that the entity that
+  // is produced by one can send somebody straight to it.
+  const model = params.get('model') ?? ''
   const setPanel = (next: Panel) =>
     setParams(
       (previous) => {
@@ -68,6 +71,7 @@ export function SourcePage() {
       },
       { replace: true },
     )
+
   const setEntity = (next: string) =>
     setParams(
       (previous) => {
@@ -87,6 +91,9 @@ export function SourcePage() {
   const [versions, setVersions] = useState<ConfigVersion[]>([])
   const [secrets, setSecrets] = useState<SecretRef[]>([])
   const [conflict, setConflict] = useState<number | null>(null)
+  // Whether a form on the summary tab is holding something typed into it. The
+  // draft below is the YAML; this is what has not reached it yet.
+  const [formUnapplied, setFormUnapplied] = useState(false)
   const textarea = useRef<HTMLTextAreaElement>(null)
 
   // The configuration as it was when the page last read it, for telling a
@@ -129,21 +136,35 @@ export function SourcePage() {
     void load()
   }, [load])
 
+  // Whether the tab may leave the one it is on. A form holding something typed
+  // is asked about first, because the tab takes the form off the screen with
+  // it; the draft is held by this page and survives.
+  const mayLeavePanel = (next: Panel) => next === panel || !formUnapplied || window.confirm(S.config.leaveForm)
+  const goToPanel = (next: Panel) => {
+    if (mayLeavePanel(next)) setPanel(next)
+  }
+
   const dirty = config !== null && body !== config.body
+
+  // Work on this page that leaving loses is of two kinds: the YAML draft, and
+  // what is typed into a form and not yet applied to it. The draft survives a
+  // change of tab, because it is held here; a form does not, because it is
+  // held in the form and the tab takes the form off the screen.
+  const unsaved = dirty || formUnapplied
 
   // A draft lives only on this page. Leaving it — the side menu, the back
   // button, a reload — is asked about first, because the banner that says
   // "leaving loses this" stops nobody who clicked without reading it. A
   // change of tab is a change of url too, and stays on the page.
-  const leaving = useBlocker(({ currentLocation, nextLocation }) => dirty && currentLocation.pathname !== nextLocation.pathname)
+  const leaving = useBlocker(({ currentLocation, nextLocation }) => unsaved && currentLocation.pathname !== nextLocation.pathname)
   useEffect(() => {
-    if (!dirty) return
+    if (!unsaved) return
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault()
     }
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty])
+  }, [unsaved])
 
   // While the body is being edited it is read again as it is typed, so the
   // summary, the entity list and the names that need a value all describe the
@@ -173,6 +194,7 @@ export function SourcePage() {
   // yaml tab is opened first when another is showing, and the box exists
   // only once it has rendered.
   const goToLine = (line: number) => {
+    if (!mayLeavePanel('yaml')) return
     setPanel('yaml')
     setTimeout(() => {
       const box = textarea.current
@@ -265,8 +287,22 @@ export function SourcePage() {
           : S.config.origin.code
 
   const tryEntity = (name: string) => {
+    if (!mayLeavePanel('dryRun')) return
     setEntity(name)
     setPanel('dryRun')
+  }
+
+  // From an entity to the file that builds its staging table.
+  const openModel = (path: string) => {
+    if (!mayLeavePanel('models')) return
+    setParams(
+      (previous) => {
+        previous.set('tab', 'models')
+        previous.set('model', path)
+        return previous
+      },
+      { replace: true },
+    )
   }
 
   // A form's change is made to the text by the api and comes back as the
@@ -334,7 +370,7 @@ export function SourcePage() {
           collapsible={false}
           endContent={
             <HStack gap={2}>
-              <Button label={S.config.toEditor} size="sm" onClick={() => setPanel('yaml')} />
+              <Button label={S.config.toEditor} size="sm" onClick={() => goToPanel('yaml')} />
               <Button label={S.config.reset} size="sm" variant="ghost" onClick={() => config && setBody(config.body)} />
             </HStack>
           }
@@ -347,7 +383,7 @@ export function SourcePage() {
         </Card>
       )}
 
-      <TabList value={panel} onChange={(value) => setPanel(value as Panel)} hasDivider>
+      <TabList value={panel} onChange={(value) => goToPanel(value as Panel)} hasDivider>
         <Tab value="summary" label={S.config.tabs.summary} />
         <Tab value="yaml" label={S.config.tabs.yaml} endContent={dirty ? <Badge variant="warning" label={S.config.editingShort} /> : undefined} />
         <Tab value="dryRun" label={S.config.tabs.dryRun} />
@@ -358,7 +394,20 @@ export function SourcePage() {
         <Tab value="history" label={`${S.config.tabs.history} (${versions.length})`} />
       </TabList>
 
-      {panel === 'summary' && info && <ConfigSummary info={info} body={body} basis={basis} draft={dirty} onTry={tryEntity} onEdit={applyEdit} />}
+      {panel === 'summary' && info && (
+        <ConfigSummary
+          info={info}
+          body={body}
+          basis={basis}
+          draft={dirty}
+          entity={entity}
+          onEntity={setEntity}
+          onTry={tryEntity}
+          onOpenModel={openModel}
+          onEdit={applyEdit}
+          onUnapplied={setFormUnapplied}
+        />
+      )}
 
       {panel === 'yaml' && config && (
         <ConfigEditor
@@ -382,7 +431,7 @@ export function SourcePage() {
       )}
 
       {panel === 'dryRun' && (
-        <DryRunPanel entities={info?.entities ?? []} entity={entity} onEntity={setEntity} body={dirty ? body : undefined} />
+        <DryRunPanel entities={info?.entities ?? []} entity={entity} onEntity={setEntity} body={dirty ? body : undefined} basis={basis} draft={dirty} />
       )}
 
       {panel === 'stored' && (
@@ -391,7 +440,7 @@ export function SourcePage() {
 
       {panel === 'staging' && <StagingPanel />}
 
-      {panel === 'models' && <ModelsPanel />}
+      {panel === 'models' && <ModelsPanel open={model} />}
 
       {panel === 'secrets' && <SecretsPanel secrets={secrets} wanted={info?.env ?? []} onChange={() => void refreshSecrets()} />}
 
@@ -405,7 +454,7 @@ export function SourcePage() {
           if (!open) leaving.reset?.()
         }}
         title={S.config.leave.title}
-        description={S.config.leave.description}
+        description={dirty ? S.config.leave.description : S.config.leave.formDescription}
         cancelLabel={S.config.leave.stay}
         actionLabel={S.config.leave.discard}
         onAction={() => leaving.proceed?.()}

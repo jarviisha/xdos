@@ -101,6 +101,70 @@ test('an entity is renamed on its own line, with the cost said first', async ({ 
   expect(await diffBadges(page)).toBe('+1 thêm −1 bớt')
 })
 
+// The entities are a list beside the one being looked at: what is chosen is
+// in the url, the pane follows it, and a form opens in the pane rather than
+// above everything the operator was reading.
+test('the entity list and the pane beside it follow one another', async ({ page }) => {
+  await page.goto('/console/source?entity=account')
+  await expect(page.getByRole('heading', { name: 'account', exact: true })).toBeVisible()
+  await expect(page.getByText('/api/chart-of-accounts')).toBeVisible()
+
+  await page.getByText('customer', { exact: true }).first().click()
+  await expect(page).toHaveURL(/entity=customer/)
+  await expect(page.getByRole('heading', { name: 'customer', exact: true })).toBeVisible()
+  await expect(page.getByText('/api/Customers')).toBeVisible()
+
+  // The form takes the pane; the list stays where it was.
+  const listed = page.getByText('invoice', { exact: true }).first()
+  const before = await listed.boundingBox()
+  await page.getByRole('button', { name: 'Ánh xạ' }).click()
+  await expect(page.getByText(/Bảng staging đích: stg_customer/)).toBeVisible()
+  expect((await listed.boundingBox())?.y).toBe(before?.y)
+
+  // And choosing another entity with something typed into the form asks
+  // first. Every dialog in this file is answered yes by the hook above, so
+  // what is checked here is that one was asked at all; the other answer is
+  // checked where a change of tab is.
+  let asked = 0
+  page.on('dialog', () => {
+    asked += 1
+  })
+  await page.getByLabel('Từ trường').first().fill('ten_DtU_e2e')
+  await listed.click()
+  await expect(page).toHaveURL(/entity=invoice/)
+  expect(asked).toBe(1)
+})
+
+// How an entity becomes a staging table is one question, and it used to be
+// answered on two tabs with a badge to say which. The pane answers it, and
+// for a hand-written model the answer is read from the model itself: the
+// eleven ledger entities write one table named after none of them, so a
+// guess from the entity's name names a file that does not exist.
+test('the pane says which table an entity builds, and opens the sql that builds it', async ({ page }) => {
+  await page.goto('/console/source?entity=ledger.pk')
+  const builds = page.getByText('Dựng bảng', { exact: true }).locator('xpath=..')
+  await expect(builds).toContainText('stg_gl_entry')
+  await expect(builds).toContainText('viết tay bằng SQL')
+  // And the other ten entities that write through the same file are named,
+  // because editing it from here changes what all of them produce.
+  await expect(page.getByText(/Cùng dựng stg_gl_entry:.*ledger\.hd/)).toBeVisible()
+
+  await page.getByRole('button', { name: 'Mở file SQL' }).click()
+  await expect(page).toHaveURL(/tab=models&model=models%2Fstg_gl_entry\.sql/)
+  await expect(page.getByText('models/stg_gl_entry.sql').first()).toBeVisible()
+
+  // One entity can build more than one table, which is the other half of why
+  // this was never a question one tab could answer: the customers are their
+  // own table by declaration, and the supplier catalogue reads them too,
+  // because this source keeps one list of partners.
+  await page.goto('/console/source?entity=customer')
+  const declared = page.getByText('Dựng bảng', { exact: true }).locator('xpath=..')
+  await expect(declared).toContainText('stg_customer')
+  await expect(declared).toContainText('sinh từ khai báo cột')
+  await expect(declared).toContainText('stg_supplier')
+  await expect(declared).toContainText('viết tay bằng SQL')
+})
+
 test('nothing a form did was saved', async ({ page }) => {
   await expect(page.getByText(/Bản đã lưu #\d+/).first()).toBeVisible()
   await expect(page.getByText('Đang sửa, chưa lưu')).toHaveCount(0)

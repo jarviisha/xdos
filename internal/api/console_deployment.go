@@ -151,10 +151,19 @@ func (a *server) consoleModels(w http.ResponseWriter, r *http.Request) {
 			}
 			// One file's text at a time, and only when asked for: a
 			// deployment's staging layer is a few hundred kilobytes of sql
-			// that nobody reads all of at once.
-			if want == path && info.Size() <= maxModelSize {
+			// that nobody reads all of at once. What every file is read for
+			// is the entities it reads, which is a line of it: the console
+			// cannot tell from a collected entity which table is built from
+			// it — eleven ledger entities become one table named after
+			// neither — and the model saying so is the only record of it.
+			if info.Size() <= maxModelSize {
 				if body, err := os.ReadFile(filepath.Join(dir, entry.Name())); err == nil {
-					file["body"] = string(body)
+					if reads := console.Reads(string(body)); len(reads) > 0 {
+						file["reads"] = reads
+					}
+					if want == path {
+						file["body"] = string(body)
+					}
 				}
 			}
 			files[path] = file
@@ -177,6 +186,9 @@ func (a *server) consoleModels(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, inFolder := files[path]; inFolder {
 			file["alsoInFolder"] = true
+		}
+		if reads := console.Reads(m.Body); len(reads) > 0 {
+			file["reads"] = reads
 		}
 		if want == path {
 			file["body"] = m.Body

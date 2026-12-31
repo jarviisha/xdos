@@ -11,7 +11,8 @@ import { Heading, Text } from '@astryxdesign/core/Text'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { putSecret, type Edit, type EnvRef, type Setting, type SourceInfo, type Vocabulary } from '../../../api/console'
 import { S } from '../../../lib/strings'
-import { refsIn } from './vocabulary'
+import { useReportUnapplied, useUnapplied } from './unapplied'
+import { field as fieldWidth, refsIn } from './vocabulary'
 
 type Auth = Record<string, string>
 
@@ -23,11 +24,14 @@ export function ConnectionForm({
   vocabulary,
   onSubmit,
   onCancel,
+  onUnapplied,
 }: {
   info: SourceInfo
   vocabulary: Vocabulary
   onSubmit: (edit: Edit) => Promise<void>
   onCancel: () => void
+  // Says whether closing this form would lose something typed into it.
+  onUnapplied: (unapplied: boolean) => void
 }) {
   const c = info.connection
   const parts: Auth = {}
@@ -46,9 +50,13 @@ export function ConnectionForm({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  // The fields above, and the secret box below, which is part of this form.
+  const [secretTyped, setSecretTyped] = useState(false)
+  useReportUnapplied(useUnapplied({ kind, baseUrl, authKind, auth, headers, rateLimit, timeout, driver, dsn }) || secretTyped, onUnapplied)
+
   const set = (name: string) => (value: string) => setAuth({ ...auth, [name]: value })
   const field = (name: string, label: string, hint?: string) => (
-    <TextInput key={name} label={label} description={hint} value={auth[name] ?? ''} onChange={set(name)} width={360} />
+    <TextInput key={name} label={label} description={hint} value={auth[name] ?? ''} onChange={set(name)} width={fieldWidth(360)} />
   )
   // Only the fields the chosen kind reads are sent; the validator refuses
   // a field of another kind rather than ignoring it.
@@ -127,13 +135,13 @@ export function ConnectionForm({
 
         {kind === 'rest' ? (
           <VStack gap={4}>
-            <TextInput label={T.baseUrl} description={T.baseUrlHint} value={baseUrl} onChange={setBaseUrl} width={480} />
+            <TextInput label={T.baseUrl} description={T.baseUrlHint} value={baseUrl} onChange={setBaseUrl} width={fieldWidth(480)} />
             <Selector
               label={T.authKind}
               value={authKind}
               onChange={setAuthKind}
               options={vocabulary.authKinds.map((k) => ({ value: k, label: T.authKinds[k] ?? k }))}
-              width={360}
+              width={fieldWidth(360)}
             />
             <Text type="supporting" color="secondary">
               {T.secretHint}
@@ -145,8 +153,8 @@ export function ConnectionForm({
               <Text type="label">{T.headers}</Text>
               {headers.map((h, i) => (
                 <HStack key={i} gap={3} vAlign="end" wrap="wrap">
-                  <TextInput label={T.headerName} value={h.name} onChange={(v) => setHeaders(headers.map((x, j) => (j === i ? { ...x, name: v } : x)))} width={220} />
-                  <TextInput label={T.headerValue} value={h.value ?? ''} onChange={(v) => setHeaders(headers.map((x, j) => (j === i ? { ...x, value: v } : x)))} width={320} />
+                  <TextInput label={T.headerName} value={h.name} onChange={(v) => setHeaders(headers.map((x, j) => (j === i ? { ...x, name: v } : x)))} width={fieldWidth(220)} />
+                  <TextInput label={T.headerValue} value={h.value ?? ''} onChange={(v) => setHeaders(headers.map((x, j) => (j === i ? { ...x, value: v } : x)))} width={fieldWidth(320)} />
                   <Button label={T.remove} variant="ghost" onClick={() => setHeaders(headers.filter((_, j) => j !== i))} />
                 </HStack>
               ))}
@@ -155,19 +163,19 @@ export function ConnectionForm({
               </HStack>
             </VStack>
             <HStack gap={3} wrap="wrap" vAlign="start">
-              <TextInput label={T.rateLimit} description={T.rateLimitHint} value={rateLimit} onChange={setRateLimit} width={200} />
-              <TextInput label={T.timeout} description={T.timeoutHint} value={timeout} onChange={setTimeout_} width={200} />
+              <TextInput label={T.rateLimit} description={T.rateLimitHint} value={rateLimit} onChange={setRateLimit} width={fieldWidth(200)} />
+              <TextInput label={T.timeout} description={T.timeoutHint} value={timeout} onChange={setTimeout_} width={fieldWidth(200)} />
             </HStack>
           </VStack>
         ) : (
           <VStack gap={4}>
-            <Selector label={T.driver} value={driver} onChange={setDriver} options={vocabulary.sqlDrivers.map((d) => ({ value: d, label: d }))} width={240} />
-            <TextInput label={T.dsn} description={T.dsnHint} value={dsn} onChange={setDsn} width={480} />
-            <TextInput label={T.timeout} description={T.timeoutHint} value={timeout} onChange={setTimeout_} width={200} />
+            <Selector label={T.driver} value={driver} onChange={setDriver} options={vocabulary.sqlDrivers.map((d) => ({ value: d, label: d }))} width={fieldWidth(240)} />
+            <TextInput label={T.dsn} description={T.dsnHint} value={dsn} onChange={setDsn} width={fieldWidth(480)} />
+            <TextInput label={T.timeout} description={T.timeoutHint} value={timeout} onChange={setTimeout_} width={fieldWidth(200)} />
           </VStack>
         )}
 
-        {refs.length > 0 && <SecretsInContext refs={refs} env={info.env} />}
+        {refs.length > 0 && <SecretsInContext refs={refs} env={info.env} onTyped={setSecretTyped} />}
 
         <HStack gap={3} vAlign="center" wrap="wrap">
           <StackItem size="fill" />
@@ -182,13 +190,17 @@ export function ConnectionForm({
 // The values the connection names, and a way to give each one right here:
 // the reference is typed in the box above, and the value it stands for is
 // written to the deployment's secrets without leaving the form.
-function SecretsInContext({ refs, env }: { refs: string[]; env: EnvRef[] }) {
+function SecretsInContext({ refs, env, onTyped }: { refs: string[]; env: EnvRef[]; onTyped: (typed: boolean) => void }) {
   const T = S.forms.connection
   const [entering, setEntering] = useState<string | null>(null)
   const [value, setValue] = useState('')
   const [written, setWritten] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+
+  // A value typed here is written by its own button, so an unwritten one is
+  // lost by leaving exactly as the fields above are.
+  useReportUnapplied(useUnapplied({ value }), onTyped)
 
   const known = new Map(env.map((ref) => [ref.name, ref]))
   const status = (name: string) => {
@@ -228,7 +240,7 @@ function SecretsInContext({ refs, env }: { refs: string[]; env: EnvRef[] }) {
           </HStack>
           {entering === name && (
             <HStack gap={3} vAlign="end" wrap="wrap">
-              <TextInput label={S.config.secretValue} value={value} onChange={setValue} type="password" autoComplete="new-password" width={360} />
+              <TextInput label={S.config.secretValue} value={value} onChange={setValue} type="password" autoComplete="new-password" width={fieldWidth(360)} />
               <Button label={T.saveSecret} variant="secondary" isLoading={busy} onClick={() => void write(name)} />
             </HStack>
           )}
