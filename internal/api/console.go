@@ -25,7 +25,7 @@ import (
 // The page sends the number it was built with; a mismatch tells the operator
 // to reload rather than letting them configure a source through a form that
 // is missing a box.
-const ConsoleContract = 21
+const ConsoleContract = 22
 
 // collection is the part of the run history the api uses, named at the
 // consumer so that handler tests need no database.

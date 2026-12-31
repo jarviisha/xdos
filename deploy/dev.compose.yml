@@ -1,0 +1,47 @@
+# The heavy half of a development setup, on a host of its own: the database,
+# the transform layer and the semantic layer. The api and the pages run on
+# the developer's machine and reach these through an ssh tunnel.
+#
+# Read beside docker-compose.yml, which the host's .env arranges:
+#   COMPOSE_FILE=docker-compose.yml:deploy/dev.compose.yml
+#
+# Both ports are published on the host's loopback only, so an account on the
+# host is what it takes to reach either. Publishing the semantic layer is for
+# this file alone: a deployment asks it through the edge, and there is no
+# edge here. It still refuses a query without a signed token.
+#
+# The api and the edge are not started: they belong to the developer's
+# machine. Their profile keeps a plain `up` from bringing them back.
+#
+# Everything is capped, because a development host is usually shared, and the
+# caps are settings because no two hosts have the same room.
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:${XDOS_DEV_DB_PORT:-15432}:5432"
+    deploy:
+      resources:
+        limits: { cpus: "${XDOS_DEV_DB_CPUS:-3}", memory: "${XDOS_DEV_DB_MEMORY:-2G}" }
+
+  dbt:
+    deploy:
+      resources:
+        limits: { cpus: "1", memory: 1G }
+
+  cube:
+    ports:
+      - "127.0.0.1:${XDOS_DEV_CUBE_PORT:-14000}:4000"
+    deploy:
+      resources:
+        limits: { cpus: "1.5", memory: 1G }
+
+  cube-store:
+    deploy:
+      resources:
+        limits: { cpus: "1", memory: 768M }
+
+  xdos:
+    profiles: ["edge"]
+
+  caddy:
+    profiles: ["edge"]

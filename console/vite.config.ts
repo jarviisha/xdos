@@ -5,7 +5,7 @@ import { defineConfig } from 'vite'
 // own number on every console response; a mismatch shows a reload banner.
 // Unlike the query vocabulary, every change counts: a page built before a
 // field existed is a page that drops it without saying so.
-const CONTRACT = 21
+const CONTRACT = 22
 
 // The bundle is served under /console by the edge, beside the app at the
 // root. Vite has to know, or every asset is asked for at the root and the

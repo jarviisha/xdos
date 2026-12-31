@@ -187,9 +187,13 @@ export const S = {
     leave: {
       title: 'Bản sửa chưa lưu',
       description: 'YAML đang sửa chỉ nằm trên trình duyệt. Rời trang này là mất bản sửa; về thẻ YAML và bấm Lưu để giữ.',
+      // Phần đã nhập trong form thì mất ngay khi form rời màn hình, kể cả
+      // khi YAML chưa hề đổi.
+      formDescription: 'Có phần đã nhập trong form mà chưa được áp vào bản nháp. Rời trang này là mất phần đó; bấm Áp vào bản nháp để giữ.',
       stay: 'Ở lại',
       discard: 'Bỏ sửa và rời',
     },
+    leaveForm: 'Có phần đã nhập trong form mà chưa được áp vào bản nháp. Đổi thẻ là mất phần đó. Vẫn đổi thẻ?',
     conflict: {
       title: 'Người khác đã lưu một bản mới trong lúc bạn sửa',
       description: 'Bản bạn mở không còn là bản mới nhất. Tải bản mới nhất về để so với bản sửa của bạn — bản sửa vẫn giữ nguyên — rồi mới quyết định lưu.',
@@ -235,6 +239,20 @@ export const S = {
     identity: 'Khoá bản ghi',
     paging: 'Phân trang',
     stagingAs: 'Vào staging',
+    noEntityChosen: 'Chọn một thực thể bên trái để xem nó được thu như thế nào',
+    // Bảng staging của một thực thể được dựng bằng đường nào, nói ngay ở đây
+    // thay vì bắt người dùng đoán rồi đi tìm ở thẻ khác.
+    buildsTable: 'Dựng bảng',
+    fromFields: 'sinh từ khai báo cột bên dưới',
+    fromSql: 'viết tay bằng SQL',
+    noTable: 'chưa vào bảng nào',
+    tableCount: 'bảng',
+    fromSqlSaved: 'viết tay bằng SQL, bản lưu trong triển khai',
+    openInSql: 'Mở file SQL',
+    sharedWith: 'Cùng dựng',
+    sharedWithHint: 'Sửa file SQL đó là sửa cho mọi thực thể vừa kể, không riêng thực thể đang xem.',
+    noModel: 'chưa có model nào đọc thực thể này, nên bản ghi thu về không vào bảng nào cả',
+    fieldsOverridden: 'Khai báo cột ở đây không được đọc: model viết tay cùng tên thắng, và chỉ cần nó còn thì sửa ở đây không đổi gì.',
     generatedModel: 'model sinh từ fields',
     handwritten: 'model viết tay',
     tryEntity: 'Chạy thử',
@@ -266,6 +284,8 @@ export const S = {
     dryRunRecords: 'bản ghi',
     dryRunMore: 'còn trang nữa',
     dryRunFailed: 'Nguồn từ chối',
+    dryRunOnDraft: 'bản nháp chưa lưu',
+    dryRunStale: 'Cấu hình trên màn hình đã đổi sau lần gọi này. Kết quả dưới đây là của bản lúc gọi; gọi lại để đối chiếu bản hiện tại.',
     probe: 'Đối chiếu ánh xạ',
     probeHint: 'Từng cột khai báo đọc trên chính các bản ghi vừa lấy về. Đường dẫn không tồn tại sẽ thành cột toàn null mà không có lỗi ở bất kỳ đâu.',
     probed: 'đối chiếu trên',

@@ -68,6 +68,7 @@ figures from a real company. Examples are made up.
 - [API contract](docs/api-contract.md): measures, dimensions and endpoints
 - [Cube behaviour](docs/cube-behaviour.md): what the pinned version does
 - [Credential store](docs/credential-store.md): accounts and sessions
+- [Remote development](docs/remote-development.md): database, dbt and Cube on a host, code here
 - [Console](console/README.md): the operator's page
 - In Vietnamese: [architecture](ARCHITECTURE.vn.md),
   [dbt and Cube overview](docs/dbt-cube-overview.vn.md),

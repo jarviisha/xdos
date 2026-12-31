@@ -44,6 +44,41 @@ test('a draft survives a change of tab and asks before the page is left', async 
   await expect(page).toHaveURL(/\/console\/map/)
 })
 
+// The other half of the draft: what is typed into a form and has not reached
+// the draft yet. It lives in the form, so a change of tab is what loses it.
+test('what a form holds unapplied is asked about before it is lost', async ({ page }) => {
+  await page.goto('/console/source')
+  await page.getByRole('button', { name: 'Sửa kết nối' }).click()
+  const rate = page.getByLabel('Giới hạn nhịp')
+  const running = await rate.inputValue()
+  const typed = running === '9/s' ? '8/s' : '9/s'
+  await rate.fill(typed)
+
+  // A change of tab asks, and saying no keeps the form as it was.
+  page.once('dialog', (dialog) => void dialog.dismiss())
+  await tab(page, 'YAML').click()
+  await expect(page.getByRole('heading', { name: 'Kết nối và xác thực' })).toBeVisible()
+  await expect(page.getByLabel('Giới hạn nhịp')).toHaveValue(typed)
+
+  // Leaving the page asks with the dialog the draft uses, and says what it
+  // is about, although the YAML has not changed.
+  await page.getByRole('link', { name: 'Bản đồ dữ liệu' }).click()
+  const leaving = page.getByRole('alertdialog')
+  await expect(leaving).toContainText('chưa được áp vào bản nháp')
+  await leaving.getByRole('button', { name: 'Ở lại' }).click()
+  await expect(page).toHaveURL(/\/console\/source/)
+  await expect(page.getByLabel('Giới hạn nhịp')).toHaveValue(typed)
+
+  // Saying yes is what discards it, and nothing reached the draft.
+  page.once('dialog', (dialog) => void dialog.accept())
+  await tab(page, 'YAML').click()
+  await expect(page).toHaveURL(/tab=yaml/)
+  await expect(page.getByText('Không khác bản đang chạy')).toBeVisible()
+  await tab(page, 'Tóm tắt').click()
+  await page.getByRole('button', { name: 'Sửa kết nối' }).click()
+  await expect(page.getByLabel('Giới hạn nhịp')).toHaveValue(running)
+})
+
 test('writing a secret keeps the draft', async ({ page }) => {
   await page.goto('/console/source?tab=yaml')
   const box = textarea(page)

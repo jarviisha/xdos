@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
@@ -22,6 +22,8 @@ export function DryRunPanel({
   entity,
   onEntity,
   body,
+  basis,
+  draft,
 }: {
   entities: DeclaredEntity[]
   entity: string
@@ -29,26 +31,52 @@ export function DryRunPanel({
   // The body being edited, sent when it differs from what is saved, so a
   // change can be tried before it is kept.
   body?: string
+  // What the run read, for saying so beside its answer.
+  basis: string
+  draft: boolean
 }) {
-  const [result, setResult] = useState<DryRun | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  // A call is kept with the entity it asked for and the configuration it read.
+  // The entity can be changed without calling again, and this is the one tab
+  // whose answer cannot be fetched for the new choice by itself: it asks the
+  // source system. Left untied, one entity's columns showed under another's
+  // name, over the sentence saying every declared column could be read — a
+  // mapping reported as checked that nothing had checked.
+  const [ran, setRan] = useState<Ran | null>(null)
+  const [running, setRunning] = useState<string | null>(null)
 
   const chosen = entity || entities[0]?.name || ''
   const declared = entities.find((e) => e.name === chosen)
 
+  // What is chosen at the moment an answer lands, for dropping one that
+  // belongs to a choice the operator has already moved off.
+  const current = useRef(chosen)
+  useEffect(() => {
+    current.current = chosen
+  }, [chosen])
+
   const run = async () => {
-    setBusy(true)
-    setError(null)
-    setResult(null)
+    const target = chosen
+    const read = { entity: target, basis: draft ? S.config.dryRunOnDraft : basis, body }
+    setRunning(target)
+    setRan(null)
     try {
-      setResult(await dryRun(chosen, body))
+      const result = await dryRun(target, body)
+      if (current.current === target) setRan({ ...read, result })
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      if (current.current === target) setRan({ ...read, error: e instanceof Error ? e.message : String(e) })
     } finally {
-      setBusy(false)
+      setRunning((was) => (was === target ? null : was))
     }
   }
+
+  // Only the answer to the entity on the screen is on the screen.
+  const shown = ran?.entity === chosen ? ran : null
+  const result = shown?.result ?? null
+  const error = shown?.error ?? null
+  const busy = running === chosen
+  // A draft that has moved on since the call: the answer stands, but it is
+  // not an answer about the configuration being read here now.
+  const stale = shown !== null && shown.body !== body
 
   const probes = result?.fields ?? []
   const absent = probes.filter((p) => !p.constant && p.absent > 0)
@@ -74,9 +102,11 @@ export function DryRunPanel({
           </HStack>
           {error && <Banner status="error" title={error} container="card" collapsible={false} />}
           {result && !result.ok && <Banner status="error" title={S.config.dryRunFailed} description={result.error} container="card" collapsible={false} />}
+          {stale && <Banner status="warning" title={S.config.dryRunStale} container="card" collapsible={false} />}
           {result?.ok && (
             <HStack gap={2} vAlign="center" wrap="wrap">
               <Badge variant="success" label={`${S.config.dryRunOk} ${fmtInt(result.records ?? 0)} ${S.config.dryRunRecords}`} />
+              <Badge variant="neutral" label={`${shown?.entity ?? ''} · ${S.config.basis.toLowerCase()} ${shown?.basis ?? ''}`} />
               {result.more && <Badge variant="neutral" label={S.config.dryRunMore} />}
               {result.probed ? <Badge variant="neutral" label={`${S.config.probed} ${fmtInt(result.probed)}`} /> : null}
               <Text type="supporting" color="secondary">
@@ -146,6 +176,9 @@ export function DryRunPanel({
     </VStack>
   )
 }
+
+// One call: what it asked for, what it read, and how it ended.
+type Ran = { entity: string; basis: string; body?: string; result?: DryRun; error?: string }
 
 type ProbeRow = FieldProbe & { id: string } & Record<string, unknown>
 

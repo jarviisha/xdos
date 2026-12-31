@@ -63,7 +63,7 @@ put back one version further along).
 ```bash
 # an admin on the deployment under test, made for the run and removed after
 docker compose run --rm -T xdos user add --user e2e --scope '*' --role admin --stdin
-E2E_PASSWORD=… npm run e2e                 # 27 checks, desktop and phone, ~3 min
+E2E_PASSWORD=… npm run e2e                 # 31 checks, desktop and phone, ~3 min
 E2E_PASSWORD=… E2E_WRITES=1 npm run e2e    # also the one that saves versions
 npm run e2e:report                         # the html report of the last run
 docker compose run --rm -T xdos user rm --user e2e
@@ -104,7 +104,7 @@ number is behind the api's shows a banner telling the operator to reload.
 | `GET /api/console/scope` | the row-filtering checks this service can run on itself: the cube model it ships and the settings it runs with, plus what it could not check from in here and the command that does |
 | `GET /api/console/records` | the records this deployment holds for one entity — the stored key beside each payload, so a column mapped from `$id` reads as present — and the declared mapping read against them. Reads the configuration in force, never a draft. Calls nothing and writes nothing |
 | `GET /api/console/staging` | every built staging table and the columns in it that hold nothing at all — the one silent failure nothing else reports. Asked for, never on a page load: it reads the whole staging layer |
-| `GET /api/console/models` | the staging models and macros this deployment wrote itself, and the text of one when asked for it |
+| `GET /api/console/models` | the staging models and macros this deployment wrote itself, the text of one when asked for it, and for each the entities it reads — the only record of which collected entity becomes which staging table |
 | `GET /api/console/export` | the configuration and the rules in force, as a zip. No credential is in it |
 | `GET /api/console/rules` · `…/{name}` | the business rules this build declares, the rows of one, and the columns two versions of it are read against each other by |
 | `PUT /api/console/rules/{name}` | saves a new version of one rule, whole. The next build seeds it. Refused with every problem at once for what that build would refuse — a column no model reads, a value the seed cannot load, a test that would fail — and saved with a warning for what it accepts and nobody meant, such as an account prefix covering another |
